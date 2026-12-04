@@ -187,6 +187,12 @@ export function formatObservaciones(s) {
   if (s.observaciones && typeof s.observaciones === 'string' && s.observaciones.trim()) {
     lines.push(s.observaciones.trim());
   }
+  // 1.1 Ficha JEC 1er momento: recomendaciones generales (observacionesGenerales / recomendaciones)
+  [s.recomendaciones, s.observacionesGenerales].forEach(txt => {
+    if (txt && typeof txt === 'string' && txt.trim() && !lines.includes(txt.trim())) {
+      lines.push(txt.trim());
+    }
+  });
 
   // 2. Observaciones o hallazgos por ítem o por aspecto
   const obsItems = s.observacionesItems || s.hallazgos || {};
@@ -254,13 +260,17 @@ export function formatCompromisos(s) {
 
   arr.forEach(c => {
     if (!c) return;
-    const txt = c.texto || c.compromiso || (typeof c === 'string' ? c : '');
+    // Ficha JEC 1er momento: { aspectoCritico, accionMejora, cronograma }
+    const accion = c.accionMejora ? (c.aspectoCritico ? `${c.aspectoCritico}: ${c.accionMejora}` : c.accionMejora) : (c.aspectoCritico || '');
+    const txt = c.texto || c.compromiso || accion || (typeof c === 'string' ? c : '');
     if (!txt) return;
     const resp = c.responsable ? ` — ${c.responsable}` : '';
     let fec = '';
     if (c.fecha || c.plazo) {
       const fClean = formatDateOnlyForExcel(c.fecha || c.plazo);
       if (fClean) fec = ` — ${fClean}`;
+    } else if (c.cronograma) {
+      fec = ` — ${c.cronograma}`;
     }
     const line = `• ${txt}${resp}${fec}`;
     if (!lines.includes(line)) {
@@ -379,8 +389,10 @@ export function _obtenerValorDatoGeneral(s, key, state = null) {
       return '';
     }
     case 'formacionTecnica': {
-      let val = s.formacionTecnica !== undefined ? s.formacionTecnica : (s.ie && s.ie.formacionTecnica !== undefined ? s.ie.formacionTecnica : _buscarEnExtras(s, ['formacion tecnica', 'formación técnica', 'smft', 'tecnica']));
-      if (val === true || val === 'si' || val === 'SI') return 'SI';
+      let val = s.formacionTecnica !== undefined ? s.formacionTecnica
+        : (s.secundariaTecnica !== undefined && s.secundariaTecnica !== '' ? s.secundariaTecnica // Ficha JEC 1er momento
+          : (s.ie && s.ie.formacionTecnica !== undefined ? s.ie.formacionTecnica : _buscarEnExtras(s, ['formacion tecnica', 'formación técnica', 'smft', 'tecnica'])));
+      if (val === true || val === 'si' || val === 'SI' || val === 'Sí' || val === 'SÍ') return 'SI';
       if (val === false || val === 'no' || val === 'NO') return 'NO';
       return '';
     }
@@ -388,6 +400,11 @@ export function _obtenerValorDatoGeneral(s, key, state = null) {
       let val = s.cantidadCp ?? s.cantidad_cp ?? s.cantCp ?? s.cp;
       if (val === undefined || val === null || val === '') {
         val = _buscarEnExtras(s, ['cantidad de c.p', 'cantidad de cp', 'c.p', 'coordinador pedagogico', 'coordinadores pedagogicos']);
+      }
+      // Ficha JEC 1er momento: lista de coordinadores pedagógicos registrados en la ficha
+      if ((val === undefined || val === null || val === '') && Array.isArray(s.coordinadoresPedagogicos)) {
+        const n = s.coordinadoresPedagogicos.filter(c => c && String(c.nombres || c.nombre || '').trim()).length;
+        if (n > 0) val = n;
       }
       // Respaldo desde Directorio: contar coordinadores pedagógicos registrados para esa IE
       if ((val === undefined || val === null || val === '') && state && Array.isArray(state.directivos)) {
@@ -407,6 +424,11 @@ export function _obtenerValorDatoGeneral(s, key, state = null) {
       let val = s.cantidadCt ?? s.cantidad_ct ?? s.cantCt ?? s.ct;
       if (val === undefined || val === null || val === '') {
         val = _buscarEnExtras(s, ['cantidad de c.t', 'cantidad de ct', 'c.t', 'coordinador tutoria', 'coordinadores tutoria']);
+      }
+      // Ficha JEC 1er momento: lista de coordinadores de tutoría registrados en la ficha
+      if ((val === undefined || val === null || val === '') && Array.isArray(s.coordinadoresTutoria)) {
+        const n = s.coordinadoresTutoria.filter(c => c && String(c.nombres || c.nombre || '').trim()).length;
+        if (n > 0) val = n;
       }
       // Respaldo desde Directorio: contar coordinadores de tutoría registrados para esa IE
       if ((val === undefined || val === null || val === '') && state && Array.isArray(state.directivos)) {
