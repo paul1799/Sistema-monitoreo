@@ -19,9 +19,9 @@ export function isFichaJec(ft, state = null) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   if (n.includes('tutoria') || n.includes('pedagogic')) return false; // Evitar confundir con coordinaciones JEC
   if ((n.includes('implementacion') && n.includes('modelo jec')) ||
-      (n.includes('asistencia tecnica') && n.includes('jec')) ||
-      (n.includes('modelo jec')) ||
-      (n.includes('mse jec') && !n.includes('tutoria') && !n.includes('pedagogic'))) {
+    (n.includes('asistencia tecnica') && n.includes('jec')) ||
+    (n.includes('modelo jec')) ||
+    (n.includes('mse jec') && !n.includes('tutoria') && !n.includes('pedagogic'))) {
     return true;
   }
   if (state && Array.isArray(state.fichaTypes) && typeof ft === 'object' && ft.fichaTypeId) {
@@ -39,7 +39,21 @@ export function isFichaJec(ft, state = null) {
 export function getMomentoFichaJec(ft) {
   if (!ft) return null;
   if (typeof ft === 'object') {
-    // 0. Detección por datos unívocos de 1er Momento (híbrido Sí/No + rúbricas 1-3)
+    // 0. Lo más confiable: los ids de las respuestas guardadas (cada momento tiene ids propios).
+    //    Evita que campos sobrantes de una edición (p. ej. condicionesCumplidas) clasifiquen
+    //    como 1er momento una ficha del 2do o 3er momento.
+    const respIds = (() => {
+      const r = ft.respuestas || ft.items;
+      if (Array.isArray(r)) return r.map(x => String((x && x.id) || ''));
+      if (r && typeof r === 'object') return Object.keys(r);
+      return [];
+    })();
+    if (respIds.length > 0) {
+      if (respIds.some(id => /^jec3_\d+$/i.test(id))) return 3;
+      if (respIds.some(id => /^jec_\d+$/i.test(id))) return 2;
+      if (respIds.some(id => /^c\d+$/i.test(id) || /^it_\d+$/i.test(id) || id.startsWith('cond_') || id.startsWith('jec1_'))) return 1;
+    }
+    // 0.1 Detección por datos unívocos de 1er Momento (híbrido Sí/No + rúbricas 1-3)
     if (ft.condicionesCumplidas !== undefined || ft.respuestasCondiciones || ft.totalCondiciones === 7 || (Number(ft.puntajeTotal) > 31) || (Number(ft.puntaje) > 31 && Number(ft.maxPuntaje) === 111)) {
       return 1;
     }
@@ -161,12 +175,12 @@ export function isFichaMonitoreoDocente(ft, state = null) {
   const fNom = String(obj.nombre || obj.titulo || '').toLowerCase();
   const fMod = String(obj.modalidad || '').toLowerCase();
   return fid === 'ft_rubricas_aula' ||
-         fid.includes('rubricas_aula') ||
-         fid.includes('monitoreo_docente') ||
-         fMod === 'docentes' ||
-         fNom.includes('cuadernillo del monitoreo pedag') ||
-         fNom.includes('monitoreo a docentes') ||
-         (fNom.includes('docente') && fNom.includes('cuadernillo'));
+    fid.includes('rubricas_aula') ||
+    fid.includes('monitoreo_docente') ||
+    fMod === 'docentes' ||
+    fNom.includes('cuadernillo del monitoreo pedag') ||
+    fNom.includes('monitoreo a docentes') ||
+    (fNom.includes('docente') && fNom.includes('cuadernillo'));
 }
 
 /**

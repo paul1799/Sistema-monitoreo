@@ -3,5 +3,5 @@
    UGEL 03 – AGEBRE – Reorganización
    ========================================================================= */
 
-export * from './core/utils/index.js?v=20261103_v8';
+export * from './core/utils/index.js?v=20261126_v2';
 

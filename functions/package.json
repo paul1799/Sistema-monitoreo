@@ -1,7 +1,9 @@
 {
   "name": "functions",
   "private": true,
-  "engines": { "node": "20" },
+  "engines": {
+    "node": "24"
+  },
   "main": "index.js",
   "dependencies": {
     "firebase-admin": "^12.5.0",

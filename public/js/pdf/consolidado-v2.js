@@ -1,4 +1,4 @@
-﻿/* =========================================================================
+/* =========================================================================
    pdf/consolidado-v2.js — Generador oficial del Reporte Consolidado PDF V2
    UGEL 03 · AGEBRE
    ========================================================================= */
@@ -691,9 +691,9 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
           return count > 0 ? `${s.nombre}\n(${count} ind.)` : s.nombre;
         });
 
-        // R3: Ocultar columna Visita si el filtro es una visita única (ej: V1 o V2)
+        // R3: Ocultar columna Visita si el filtro es una visita única (ej: V1, V2 o V3)
         const uniqueVisitas = new Set(groupStats.map(x => String(x.s?.visita || '').trim()).filter(Boolean));
-        const isSingleVisitFilter = Boolean(filters.visita) && (String(filters.visita) === '1' || String(filters.visita) === '2');
+        const isSingleVisitFilter = Boolean(filters.visita) && (String(filters.visita) === '1' || String(filters.visita) === '2' || String(filters.visita) === '3');
         const showVisitaCol = !isSingleVisitFilter && uniqueVisitas.size > 1;
 
         const isCoordPedagGroup = isFichaCoordPedagogico(groupFt);
@@ -1013,8 +1013,8 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
   // Validación estricta de visita única para EBR Gestión Escolar (Regla 8.2)
   if (isFichaEbrGestionEscolar(fichaType)) {
     const v = Number(filters.visita);
-    if (v !== 1 && v !== 2) {
-      const err = new Error('Error 400: Para generar el reporte oficial PDF de Gestión Escolar EBR debes elegir Visita 1 o Visita 2. Cada visita tiene indicadores distintos y se descarga por separado.');
+    if (v !== 1 && v !== 2 && v !== 3) {
+      const err = new Error('Error 400: Para generar el reporte oficial PDF de Gestión Escolar EBR debes elegir Visita 1, Visita 2 o Visita 3. Cada visita tiene indicadores distintos y se descarga por separado.');
       err.status = 400;
       throw err;
     }
@@ -1030,8 +1030,8 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
 
   if (isFichaEbrGestionEscolar(fichaType)) {
     const v = Number(filters.visita) || 1;
-    const momRomano = v === 2 ? 'II' : 'I';
-    const momNombre = v === 2 ? 'Visita 2 · Segundo momento' : 'Visita 1 · Primer momento';
+    const momRomano = v === 3 ? 'III' : (v === 2 ? 'II' : 'I');
+    const momNombre = v === 3 ? 'Visita 3 · Tercer momento' : (v === 2 ? 'Visita 2 · Segundo momento' : 'Visita 1 · Primer momento');
     const fechaLimaStr = getLimaDateStr().replace(/-/g, '');
     filename = `REPORTE_MONITOREO_GESTION_EBR_${momRomano}_MOMENTO_${fechaLimaStr}.pdf`;
     officialTitle = `REPORTE OFICIAL DE MONITOREO Y ASISTENCIA TÉCNICA A LA GESTIÓN ESCOLAR — ${momNombre.toUpperCase()}`;

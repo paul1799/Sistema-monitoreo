@@ -3,13 +3,13 @@
    ========================================================================= */
 
 // Utilidades base del DOM, texto, fechas y scroll
-export * from './core-utils.js?v=20261103_v8';
+export * from './core-utils.js?v=20261126_v2';
 
 // Gestión centralizada de estado de aplicación, sesión y edición
 export * from './state.js';
 
 // Reglas de puntuación, agregación y visualización de indicadores
-export * from './scoring.js?v=20261103_v8';
+export * from './scoring.js?v=20261126_v2';
 
 // Diálogos modales: confirmación de logout y configuración de descargas
 export * from './modales.js?v=20261103_v8';
@@ -24,14 +24,14 @@ export * from './dashboard.js?v=20261119_v1';
 export * from './alertas.js?v=20261103_v8';
 
 // Administración de usuarios y roles
-export * from './usuarios.js?v=20261123_v15';
+export * from './usuarios.js?v=20261126_v2';
 export * from './perfil-modal.js?v=20261120_v1';
 
 // Directorio y gestión de directivos / responsables
-export * from './responsables-tab.js?v=20261119_v1';
+export * from './responsables-tab.js?v=20261126_v2';
 
 // Directorio y gestión de colegios / instituciones educativas
-export * from './colegios-tab.js?v=20261119_v5';
+export * from './colegios-tab.js?v=20261126_v2';
 
 // Concursos escolares y consolidados
 export * from './concursos-tab.js?v=20261103_v8';
@@ -40,7 +40,7 @@ export * from './concursos-tab.js?v=20261103_v8';
 export * from './jec-reportes.js?v=20261103_v8';
 
 // Formulario dinámico de registro y edición de fichas
-export * from './registrar.js?v=20261125_v2';
+export * from './registrar.js?v=20261126_v2';
 
 // Vista consolidada, reportes ejecutivos, filtros y pendientes
 export * from './consolidado.js?v=20261119_v14';

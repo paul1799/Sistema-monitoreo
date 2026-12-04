@@ -128,7 +128,24 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
   // ─── BLOQUE 6, 7, 8: 3 COMPONENTES DEL SISTEMA ───
   const componentes = config.componentes || obtenerComponentesJec();
-  
+
+  // Regla de nivel según el momento de la ficha JEC (1er: puntaje de rúbrica; 2do/3er: conteo de Sí)
+  const nivelCfg = config.nivelJec || {
+    modo: 'conteo', umbralAlto: 24, umbralMedio: 12,
+    etiquetas: ['Implementación incipiente', 'Implementación parcial', 'Implementación lograda']
+  };
+  const [lblBajo, lblMedio, lblAlto] = nivelCfg.etiquetas;
+  const hayRubrica = componentes.some(c => c && c.esRubrica);
+  const normalizarRubrica = (raw) => {
+    if (raw === null || raw === undefined || raw === '') return '';
+    if (typeof raw === 'object') {
+      const inner = raw.valor !== undefined ? raw.valor : (raw.value !== undefined ? raw.value : raw.score);
+      return inner !== undefined ? normalizarRubrica(inner) : '';
+    }
+    const n = Number(String(raw).trim());
+    return (n >= 1 && n <= 3) ? n : '';
+  };
+
   // Paletas de color por componente según especificación:
   // 1: Verde (Pedagógico): título y % #A9D18E, filas 2-3 #E2F0D9
   // 2: Lila (Gestión): título #DEBDFF, % #C496DE, filas 2-3 #E8D1FF
@@ -438,7 +455,7 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
       cm.comp.items.forEach(it => {
         const itCell = row.getCell(it.colIndex);
         const rawResp = _obtenerRespuestaItem(s, it);
-        const valNorm = normalizarSiNoNa(rawResp);
+        const valNorm = cm.comp.esRubrica ? normalizarRubrica(rawResp) : normalizarSiNoNa(rawResp);
 
         setSafeCellValue(itCell, valNorm, it.id || it.num, it.colLetra);
         itCell.font = { name: 'Arial', size: 12 };
@@ -447,14 +464,17 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
         itCell.dataValidation = {
           type: 'list',
           allowBlank: true,
-          formulae: ['"SI,NO,N/A"']
+          formulae: [cm.comp.esRubrica ? '"1,2,3"' : '"SI,NO,N/A"']
         };
       });
 
       // Celda % CUMPLIMIENTO del componente para la fila r
       const pctCell = row.getCell(cm.colPct);
+      const rngFila = `${cm.startColLetra}${r}:${cm.endColLetra}${r}`;
       pctCell.value = {
-        formula: `IFERROR(COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")/(COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")+COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"NO")),"")`
+        formula: cm.comp.esRubrica
+          ? `IFERROR(SUM(${rngFila})/(3*COUNT(${rngFila})),"")`
+          : `IFERROR(COUNTIF(${rngFila},"SI")/(COUNTIF(${rngFila},"SI")+COUNTIF(${rngFila},"NO")),"")`
       };
       pctCell.font = { name: 'Arial', size: 12, bold: true };
       pctCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -480,10 +500,17 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
     // % Cumplimiento General por IIEE (Col BH) sobre los 31 indicadores
     const genCell = row.getCell(colPctGeneral);
-    const countSiExpr = compsMeta.map(cm => `COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")`).join('+');
-    const countTotalExpr = compsMeta.map(cm => `COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")+COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"NO")`).join('+');
+    const compsSiNo = compsMeta.filter(cm => !cm.comp.esRubrica);
+    const compsRub = compsMeta.filter(cm => cm.comp.esRubrica);
+    const countSiExpr = compsSiNo.map(cm => `COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")`).join('+') || '0';
+    const countTotalExpr = compsSiNo.map(cm => `COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"SI")+COUNTIF(${cm.startColLetra}${r}:${cm.endColLetra}${r},"NO")`).join('+') || '0';
+    const sumRubExpr = compsRub.map(cm => `SUM(${cm.startColLetra}${r}:${cm.endColLetra}${r})`).join('+') || '0';
+    const cntRubExpr = compsRub.map(cm => `COUNT(${cm.startColLetra}${r}:${cm.endColLetra}${r})`).join('+') || '0';
     genCell.value = {
-      formula: `IFERROR((${countSiExpr})/(${countTotalExpr}),"")`
+      // 1er momento: % sobre el puntaje máximo de la rúbrica (1 a 3); 2do/3er: % de Sí sobre (Sí + No)
+      formula: hayRubrica
+        ? `IFERROR((${sumRubExpr})/(3*(${cntRubExpr})),"")`
+        : `IFERROR((${countSiExpr})/(${countTotalExpr}),"")`
     };
     genCell.font = { name: 'Arial', size: 16, bold: true };
     genCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -493,8 +520,9 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
     // Nivel de Implementación por IIEE (Col BI) según regla oficial (conteo de Sí: >=24 Lograda, >=12 Parcial, Incipiente)
     const nivelCell = row.getCell(colNivel);
     const genColLetra = colToLetter(colPctGeneral);
+    const baseNivelExpr = nivelCfg.modo === 'puntaje' ? `(${sumRubExpr})` : `(${countSiExpr})`;
     nivelCell.value = {
-      formula: `IF(${genColLetra}${r}="","",IF((${countSiExpr})>=24,"Implementación lograda",IF((${countSiExpr})>=12,"Implementación parcial","Implementación incipiente")))`
+      formula: `IF(${genColLetra}${r}="","",IF(${baseNivelExpr}>=${nivelCfg.umbralAlto},"${lblAlto}",IF(${baseNivelExpr}>=${nivelCfg.umbralMedio},"${lblMedio}","${lblBajo}")))`
     };
     nivelCell.font = { name: 'Arial', size: 14, bold: true };
     nivelCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PALETA_MATRIZ.nivelData } };
@@ -505,6 +533,17 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
   // ─── FORMATOS CONDICIONALES PARA CELDAS DE INDICADORES (SI, NO, N/A) ───
   compsMeta.forEach(cm => {
     const compRange = `${cm.startColLetra}${d1}:${cm.endColLetra}${dN}`;
+    if (cm.comp.esRubrica) {
+      ws.addConditionalFormatting({
+        ref: compRange,
+        rules: [
+          { type: 'cellIs', operator: 'equal', formulae: ['3'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'C6EFCE' } }, font: { color: { argb: '1A7F37' }, bold: true } } },
+          { type: 'cellIs', operator: 'equal', formulae: ['2'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFEB9C' } }, font: { color: { argb: '9C5700' }, bold: true } } },
+          { type: 'cellIs', operator: 'equal', formulae: ['1'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFC7CE' } }, font: { color: { argb: 'C0392B' }, bold: true } } }
+        ]
+      });
+      return;
+    }
     ws.addConditionalFormatting({
       ref: compRange,
       rules: [
@@ -548,19 +587,19 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
       {
         type: 'cellIs',
         operator: 'equal',
-        formulae: ['"Implementación lograda"'],
+        formulae: [`"${lblAlto}"`],
         style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: PALETA_MATRIZ.condicionalLogrado } } }
       },
       {
         type: 'cellIs',
         operator: 'equal',
-        formulae: ['"Implementación parcial"'],
+        formulae: [`"${lblMedio}"`],
         style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: PALETA_MATRIZ.condicionalProceso } } }
       },
       {
         type: 'cellIs',
         operator: 'equal',
-        formulae: ['"Implementación incipiente"'],
+        formulae: [`"${lblBajo}"`],
         style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: PALETA_MATRIZ.condicionalInicio } } }
       }
     ]
@@ -601,9 +640,9 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
   // Etiquetas oficiales en la columna separadora gris (Col W)
   const etiquetasStat = [
-    { row: sRow1, text: 'Sí (Cumple)' },
-    { row: sRow2, text: 'No (No cumple)' },
-    { row: sRow3, text: 'N/A (No aplica)' },
+    { row: sRow1, text: hayRubrica ? 'Sí (Cumple) / Nivel 3' : 'Sí (Cumple)' },
+    { row: sRow2, text: hayRubrica ? 'No (No cumple) / Nivel 2' : 'No (No cumple)' },
+    { row: sRow3, text: hayRubrica ? 'N/A (No aplica) / Nivel 1' : 'N/A (No aplica)' },
     { row: sRow4, text: 'Total' },
     { row: sRow6, text: '% Cumple' },
     { row: sRow7, text: '% No cumple' }
@@ -625,22 +664,23 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
       const itLetter = it.colLetra;
 
       // Fila sRow1: Sí (Cumple)
+      const rub = cm.comp.esRubrica;
       const cSi = ws.getCell(sRow1, itCol);
-      cSi.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},"SI")` };
+      cSi.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},${rub ? '3' : '"SI"'})` };
       cSi.font = { name: 'Arial', size: 12 };
       cSi.alignment = { horizontal: 'center', vertical: 'middle' };
       cSi.border = BORDER_THIN;
 
       // Fila sRow2: No (No cumple)
       const cNo = ws.getCell(sRow2, itCol);
-      cNo.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},"NO")` };
+      cNo.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},${rub ? '2' : '"NO"'})` };
       cNo.font = { name: 'Arial', size: 12 };
       cNo.alignment = { horizontal: 'center', vertical: 'middle' };
       cNo.border = BORDER_THIN;
 
       // Fila sRow3: N/A (No aplica)
       const cNa = ws.getCell(sRow3, itCol);
-      cNa.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},"N/A")` };
+      cNa.value = { formula: `COUNTIF(${itLetter}${d1}:${itLetter}${dN},${rub ? '1' : '"N/A"'})` };
       cNa.font = { name: 'Arial', size: 12 };
       cNa.alignment = { horizontal: 'center', vertical: 'middle' };
       cNa.border = BORDER_THIN;
@@ -654,7 +694,11 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
       // Fila sRow6: % Cumple (=IFERROR(Sí/(Sí+No),0))
       const cPctC = ws.getCell(sRow6, itCol);
-      cPctC.value = { formula: `IFERROR(${itLetter}${sRow1}/(${itLetter}${sRow1}+${itLetter}${sRow2}),0)` };
+      cPctC.value = {
+        formula: rub
+          ? `IFERROR(AVERAGE(${itLetter}${d1}:${itLetter}${dN})/3,0)`
+          : `IFERROR(${itLetter}${sRow1}/(${itLetter}${sRow1}+${itLetter}${sRow2}),0)`
+      };
       cPctC.font = { name: 'Arial', size: 12, bold: true };
       cPctC.alignment = { horizontal: 'center', vertical: 'middle' };
       cPctC.numFmt = '0%';
@@ -662,7 +706,11 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
       // Fila sRow7: % No cumple (=IFERROR(No/(Sí+No),0))
       const cPctNc = ws.getCell(sRow7, itCol);
-      cPctNc.value = { formula: `IFERROR(${itLetter}${sRow2}/(${itLetter}${sRow1}+${itLetter}${sRow2}),0)` };
+      cPctNc.value = {
+        formula: rub
+          ? `IFERROR(1-${itLetter}${sRow6},0)`
+          : `IFERROR(${itLetter}${sRow2}/(${itLetter}${sRow1}+${itLetter}${sRow2}),0)`
+      };
       cPctNc.font = { name: 'Arial', size: 12, bold: true };
       cPctNc.alignment = { horizontal: 'center', vertical: 'middle' };
       cPctNc.numFmt = '0%';
@@ -672,8 +720,11 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
     // En la columna % CUMPLIMIENTO del componente:
     // Fila sRow6 (% Cumple): % agregado del componente para todas las IE exportadas
     const cAgregado = ws.getCell(sRow6, cm.colPct);
+    const rngComp = `${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN}`;
     cAgregado.value = {
-      formula: `IFERROR(COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")/(COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")+COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"NO")),0)`
+      formula: cm.comp.esRubrica
+        ? `IFERROR(SUM(${rngComp})/(3*COUNT(${rngComp})),0)`
+        : `IFERROR(COUNTIF(${rngComp},"SI")/(COUNTIF(${rngComp},"SI")+COUNTIF(${rngComp},"NO")),0)`
     };
     cAgregado.font = { name: 'Arial', size: 12, bold: true };
     cAgregado.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -684,7 +735,9 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
     // Fila sRow7 (% No cumple)
     const cAgregadoNc = ws.getCell(sRow7, cm.colPct);
     cAgregadoNc.value = {
-      formula: `IFERROR(COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"NO")/(COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")+COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"NO")),0)`
+      formula: cm.comp.esRubrica
+        ? `IFERROR(1-${cm.colPctLetra}${sRow6},0)`
+        : `IFERROR(COUNTIF(${rngComp},"NO")/(COUNTIF(${rngComp},"SI")+COUNTIF(${rngComp},"NO")),0)`
     };
     cAgregadoNc.font = { name: 'Arial', size: 12, bold: true };
     cAgregadoNc.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -695,10 +748,14 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
 
   // En la columna % Cumplimiento General por IIEE (Col BH) en sRow6:
   const cGenAgregado = ws.getCell(sRow6, colPctGeneral);
-  const countAllSi = compsMeta.map(cm => `COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")`).join('+');
-  const countAllTot = compsMeta.map(cm => `COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")+COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"NO")`).join('+');
+  const countAllSi = compsMeta.filter(cm => !cm.comp.esRubrica).map(cm => `COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")`).join('+') || '0';
+  const countAllTot = compsMeta.filter(cm => !cm.comp.esRubrica).map(cm => `COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"SI")+COUNTIF(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN},"NO")`).join('+') || '0';
+  const sumAllRub = compsMeta.filter(cm => cm.comp.esRubrica).map(cm => `SUM(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN})`).join('+') || '0';
+  const cntAllRub = compsMeta.filter(cm => cm.comp.esRubrica).map(cm => `COUNT(${cm.startColLetra}$${d1}:${cm.endColLetra}$${dN})`).join('+') || '0';
   cGenAgregado.value = {
-    formula: `IFERROR((${countAllSi})/(${countAllTot}),0)`
+    formula: hayRubrica
+      ? `IFERROR((${sumAllRub})/(3*(${cntAllRub})),0)`
+      : `IFERROR((${countAllSi})/(${countAllTot}),0)`
   };
   cGenAgregado.font = { name: 'Arial', size: 14, bold: true };
   cGenAgregado.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -708,7 +765,7 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
   // =========================================================================
   // BLOQUE 14: CUADRO RESULTADO (Filas 4 a 8) & CUMPLIMIENTO (Filas 10 a 14)
   // =========================================================================
-  
+
   // ─── CUADRO 1: RESULTADO POR NIVEL DE IMPLEMENTACIÓN (Filas 4 a 8) ───
   ws.mergeCells(4, colRes1, 4, colRes3);
   const cellResH = ws.getCell(4, colRes1);
@@ -721,9 +778,9 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
   });
 
   const nivelesJec = [
-    { row: 5, label: 'Implementación incipiente', color: PALETA_MATRIZ.resultadoInicio },
-    { row: 6, label: 'Implementación parcial', color: PALETA_MATRIZ.resultadoProceso },
-    { row: 7, label: 'Implementación lograda', color: PALETA_MATRIZ.resultadoLogrado }
+    { row: 5, label: lblBajo, color: PALETA_MATRIZ.resultadoInicio },
+    { row: 6, label: lblMedio, color: PALETA_MATRIZ.resultadoProceso },
+    { row: 7, label: lblAlto, color: PALETA_MATRIZ.resultadoLogrado }
   ];
 
   nivelesJec.forEach(n => {
@@ -805,7 +862,7 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
     const cEst = ws.getCell(rowIdx, colRes3);
     const valRef = `${boLetter}${rowIdx}`;
     cEst.value = {
-      formula: `IF(${valRef}="","",IF(${valRef}>=0.75,"Implementación lograda",IF(${valRef}>=0.4,"Implementación parcial","Implementación incipiente")))`
+      formula: `IF(${valRef}="","",IF(${valRef}>=0.75,"${lblAlto}",IF(${valRef}>=0.4,"${lblMedio}","${lblBajo}")))`
     };
     cEst.font = { name: 'Arial', size: 10, bold: true };
     cEst.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -831,7 +888,7 @@ export function _construirHojaMatrizJec(ws, config, itemsList, state) {
   const cGenEst = ws.getCell(rowGenIdx, colRes3);
   const genValRef = `${boLetter}${rowGenIdx}`;
   cGenEst.value = {
-    formula: `IF(${genValRef}="","",IF(${genValRef}>=0.75,"Implementación lograda",IF(${genValRef}>=0.4,"Implementación parcial","Implementación incipiente")))`
+    formula: `IF(${genValRef}="","",IF(${genValRef}>=0.75,"${lblAlto}",IF(${genValRef}>=0.4,"${lblMedio}","${lblBajo}")))`
   };
   cGenEst.font = { name: 'Arial', size: 10, bold: true };
   cGenEst.alignment = { horizontal: 'center', vertical: 'middle' };

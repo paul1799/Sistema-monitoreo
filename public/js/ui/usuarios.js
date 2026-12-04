@@ -1,9 +1,20 @@
-﻿/* =========================================================================
+/* =========================================================================
    ui/usuarios.js — Administración y creación de usuarios y roles del sistema
    UGEL 03 · Sistema de Monitoreo y Acompañamiento Pedagógico 2026
    ========================================================================= */
 
-import { esc, showToast, lockBodyScroll, unlockBodyScroll, normalizeReiNumber } from './core-utils.js';
+import {
+  esc,
+  showToast,
+  lockBodyScroll,
+  unlockBodyScroll,
+  normalizeText,
+  normalizeReiNumber,
+  normalizeReiList,
+  normalizeResponsableModalidad,
+  mergeAndDeduplicateResponsables,
+  cleanForFirestore
+} from './core-utils.js?v=20261126_v2';
 import { computeJurisdictionColegios } from '../core/user-scope.js?v=20261119_v9';
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
@@ -175,8 +186,10 @@ export function renderUsuariosTab(container, state, dbNs, currentUser) {
           `}
         </td>
         <td style="padding:14px 18px;text-align:right">
-          <div style="display:inline-flex;align-items:center;gap:8px;justify-content:flex-end">
-            <button type="button" class="btn secondary small btnEditJurisdiccion" data-uid="${esc(r.id)}" title="Modificar REI(s) y Modalidades asignadas">📍 Jurisdicción</button> <button type="button" class="btn secondary small btnResetPass" data-resetuid="${esc(r.id)}" data-resetemail="${esc(r.email || '')}" title="Restablecer clave de acceso">
+          <div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap">
+            <button type="button" class="btn secondary small btnEditUserData" data-uid="${esc(r.id)}" title="Editar datos personales e institucionales del usuario">✏️ Editar datos</button>
+            <button type="button" class="btn secondary small btnEditJurisdiccion" data-uid="${esc(r.id)}" title="Modificar REI(s) y Modalidades asignadas">📍 Jurisdicción</button>
+            <button type="button" class="btn secondary small btnResetPass" data-resetuid="${esc(r.id)}" data-resetemail="${esc(r.email || '')}" title="Restablecer clave de acceso">
               🔑 Restablecer clave
             </button>
             ${!isSelf ? `
@@ -588,6 +601,18 @@ export function renderUsuariosTab(container, state, dbNs, currentUser) {
       } finally {
         cb.disabled = false;
       }
+    });
+  });
+
+  // Listener: Botón Editar Datos del Usuario (desde Admin)
+  container.querySelectorAll('.btnEditUserData[data-uid]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.uid;
+      const targetUser = activeRoles.find(r => r.id === uid);
+      if (!targetUser) return;
+      openEditUserDataModal(targetUser, dbNs, currentUser, state, () => {
+        renderUsuariosTab(container, state, dbNs, currentUser);
+      });
     });
   });
 
@@ -1331,6 +1356,388 @@ function renderJurisdictionPreviewHtml(allColegios = [], selectedMods = [], sele
   `;
 }
 
+function makeRespDocIdFromUser(correo, nombre) {
+  const base = (correo || nombre || '').trim().toLowerCase();
+  let id = normalizeText(base)
+    .replace(/[\/\s\\#?%*:[\]@.]/g, '_')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120);
+  if (!id || id.startsWith('__')) id = ('resp_' + id).replace(/^_+|_+$/g, '').slice(0, 120);
+  return id || ('resp_' + Date.now());
+}
+
+function findLinkedResponsable(userDoc, state) {
+  const emailNorm = normalizeText(userDoc?.email || userDoc?.correo || '');
+  const nameNorm = normalizeText(userDoc?.nombre || userDoc?.nombresApellidos || '');
+  const pool = [...(Array.isArray(state?._rawResponsables) ? state._rawResponsables : []), ...(Array.isArray(state?.responsables) ? state.responsables : [])];
+  return pool.find(r =>
+    r && (
+      (userDoc?.responsableId && r.id === userDoc.responsableId) ||
+      (userDoc?.id && r.uid === userDoc.id) ||
+      (emailNorm && normalizeText(r.correo || '') === emailNorm) ||
+      (nameNorm && normalizeText(r.nombresApellidos || '') === nameNorm)
+    )
+  ) || null;
+}
+
+/**
+ * Sincroniza los datos de un usuario (especialista/responsable) con la colección `responsables`
+ * evitando duplicados y preservando los datos existentes en el directorio de Responsables.
+ */
+async function syncUserToResponsable(userDoc, extraFields = {}, state = null, dbNs = null) {
+  if (!userDoc || !dbNs) return null;
+  const linked = findLinkedResponsable(userDoc, state);
+  const shouldSync = Boolean(
+    extraFields.syncAsResponsable === true ||
+    linked ||
+    userDoc.role !== 'admin' ||
+    userDoc.userType === 'especialista'
+  );
+  if (!shouldSync) return null;
+
+  const nombre = (extraFields.nombre ?? userDoc.nombre ?? userDoc.nombresApellidos ?? linked?.nombresApellidos ?? '').trim();
+  const correo = (extraFields.correo ?? userDoc.email ?? userDoc.correo ?? linked?.correo ?? '').trim();
+  if (!nombre && !correo) return null;
+
+  const isRealDoc = linked && linked.id && !String(linked.id).startsWith('usr_');
+  const respId = isRealDoc ? linked.id : makeRespDocIdFromUser(correo, nombre);
+  const now = Number(extraFields.now || userDoc.actualizadoEn || Date.now());
+
+  const rawRedInput = extraFields.red !== undefined
+    ? extraFields.red
+    : (linked?.red || (Array.isArray(userDoc.reis)
+      ? (userDoc.reis.includes('TODAS') ? (String(userDoc.modalidad || '').toUpperCase().includes('JEC') ? 'JEC' : 'TODAS') : userDoc.reis.join(', '))
+      : ''));
+  const normalizedRed = normalizeReiList(rawRedInput) || String(rawRedInput || '').trim();
+
+  const rawModInput = extraFields.modalidad !== undefined
+    ? extraFields.modalidad
+    : (linked?.modalidad || userDoc.modalidades || userDoc.modalidad || 'EBR');
+  const normalizedMod = normalizeResponsableModalidad(rawModInput, {
+    red: normalizedRed,
+    especialista: extraFields.especialista ?? linked?.especialista ?? userDoc.especialista,
+    cargo: extraFields.cargo ?? linked?.cargo ?? userDoc.cargo,
+    correo
+  });
+
+  const colegiosArr = Array.isArray(extraFields.colegios)
+    ? extraFields.colegios
+    : (Array.isArray(linked?.colegios) && linked.colegios.length ? linked.colegios : (Array.isArray(userDoc.colegios) ? userDoc.colegios.filter(x => x !== 'TODAS' && x !== 'TODOS') : []));
+
+  const respDocData = cleanForFirestore({
+    uid: userDoc.id || linked?.uid || '',
+    dni: (extraFields.dni ?? userDoc.dni ?? linked?.dni ?? '').trim(),
+    red: normalizedRed,
+    distrito: (extraFields.distrito ?? linked?.distrito ?? userDoc.distrito ?? 'UGEL 03').trim(),
+    especialista: (extraFields.especialista ?? linked?.especialista ?? userDoc.especialista ?? 'Especialista Pedagógico').trim(),
+    nombresApellidos: nombre || linked?.nombresApellidos || correo,
+    cargo: (extraFields.cargo ?? linked?.cargo ?? userDoc.cargo ?? 'Especialista').trim(),
+    modalidad: normalizedMod,
+    celular: (extraFields.celular ?? userDoc.celular ?? userDoc.telefono ?? linked?.celular ?? '').trim(),
+    correo: correo,
+    colegios: colegiosArr,
+    updatedAt: now,
+    createdAt: linked?.createdAt || userDoc.createdAt || now
+  });
+
+  await dbNs.collection('responsables').doc(respId).set(respDocData, { merge: true });
+  await dbNs.collection('roles').doc(userDoc.id).set({ responsableId: respId }, { merge: true }).catch(() => {});
+
+  const mergedDupIds = (linked && Array.isArray(linked._mergedIds))
+    ? linked._mergedIds.filter(dupId => dupId && dupId !== respId && !String(dupId).startsWith('usr_'))
+    : [];
+  for (const dupId of mergedDupIds) {
+    await dbNs.collection('responsables').doc(dupId).delete().catch(() => {});
+  }
+
+  if (state) {
+    if (!Array.isArray(state._rawResponsables)) state._rawResponsables = (state.responsables || []).slice();
+    if (mergedDupIds.length) {
+      state._rawResponsables = state._rawResponsables.filter(r => !mergedDupIds.includes(r.id));
+    }
+    const rawIdx = state._rawResponsables.findIndex(r => r.id === respId);
+    if (rawIdx >= 0) state._rawResponsables[rawIdx] = { ...state._rawResponsables[rawIdx], ...respDocData, id: respId };
+    else state._rawResponsables.push({ ...respDocData, id: respId });
+
+    state.responsables = mergeAndDeduplicateResponsables(state._rawResponsables, state.roles || [], null);
+    try { localStorage.setItem('agebre_cache_responsables', JSON.stringify(state.responsables)); } catch (_) {}
+  }
+  return respId;
+}
+
+/**
+ * Modal de edición completa de datos del usuario (Admin), sincronizado con Responsables sin duplicar.
+ */
+export function openEditUserDataModal(userDoc, dbNs, currentUser, stateOrOnComplete, onCompleteCb) {
+  const existingModal = document.getElementById('editUserDataModalOverlay');
+  if (existingModal) existingModal.remove();
+
+  lockBodyScroll();
+
+  const state = (typeof stateOrOnComplete === 'object' && stateOrOnComplete !== null)
+    ? stateOrOnComplete
+    : (typeof window !== 'undefined' ? window.state : {});
+  const onComplete = (typeof stateOrOnComplete === 'function') ? stateOrOnComplete : onCompleteCb;
+
+  const isSelf = currentUser && (userDoc.id === currentUser.uid || (userDoc.email && userDoc.email.toLowerCase() === (currentUser.email || '').toLowerCase()));
+  const linkedResp = findLinkedResponsable(userDoc, state);
+
+  const initNombre = (userDoc.nombre || userDoc.nombresApellidos || linkedResp?.nombresApellidos || '').trim();
+  const initEmail = (userDoc.email || linkedResp?.correo || '').trim();
+  const initDni = (userDoc.dni || linkedResp?.dni || '').trim();
+  const initCelular = (userDoc.celular || userDoc.telefono || linkedResp?.celular || '').trim();
+  const initCargo = (linkedResp?.cargo || userDoc.cargo || '').trim();
+  const initEsp = (linkedResp?.especialista || userDoc.especialista || '').trim();
+  const initDistrito = (linkedResp?.distrito || userDoc.distrito || '').trim();
+  const initRed = (linkedResp?.red || (Array.isArray(userDoc.reis) ? userDoc.reis.join(', ') : (userDoc.reis || ''))).trim();
+  const initRole = userDoc.role || 'general';
+
+  const normalizedMod = normalizeResponsableModalidad(
+    linkedResp?.modalidad || userDoc.modalidades || userDoc.modalidad || 'EBR',
+    { red: initRed, especialista: initEsp, cargo: initCargo, correo: initEmail }
+  ).toUpperCase();
+  const hasModEbr = normalizedMod.includes('EBR') || normalizedMod === 'TODAS';
+  const hasModEbe = normalizedMod.includes('EBE') || normalizedMod === 'TODAS';
+  const hasModJec = normalizedMod.includes('JEC') || normalizedMod === 'TODAS';
+
+  const overlay = document.createElement('div');
+  overlay.className = 'downloadModalOverlay';
+  overlay.id = 'editUserDataModalOverlay';
+
+  overlay.innerHTML = `
+    <div class="downloadModalCard" style="max-width:600px;background:#FFFFFF;border-radius:14px;box-shadow:0 20px 40px rgba(11,27,54,0.3);overflow:hidden">
+      <div class="downloadModalHeader" style="background:var(--navy-900);color:#FFFFFF;padding:16px 20px">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="font-size:20px">✏️</span>
+          <div>
+            <h3 style="margin:0;font-size:16px;font-weight:700;color:#FFFFFF">Editar Datos de Usuario y Responsable</h3>
+            <p style="margin:2px 0 0;font-size:12px;color:rgba(255,255,255,0.75)">
+              Actualización unificada de cuenta (${esc(userDoc.email || userDoc.id)}) y directorio de Responsables
+            </p>
+          </div>
+        </div>
+        <button type="button" class="closeDownloadModal" id="btnCloseModalEditUserData" style="color:#FFFFFF;opacity:0.85" title="Cerrar">✕</button>
+      </div>
+
+      <div class="downloadModalBody" style="padding:20px;max-height:78vh;overflow-y:auto">
+        <form id="editUserDataForm" style="display:grid;grid-template-columns:1fr 1fr;gap:12px" onsubmit="return false;">
+          <div style="grid-column:span 2;display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Nombres y Apellidos completos <span style="color:var(--danger)">*</span></label>
+            <input type="text" id="eud_nombre" value="${esc(initNombre)}" required placeholder="Ej. Fanny Liliana Arias Quiróz" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="grid-column:span 2;display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Correo Institucional / Contacto <span style="color:var(--danger)">*</span></label>
+            <input type="email" id="eud_email" value="${esc(initEmail)}" required placeholder="usuario@ugel03.gob.pe" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+            <small style="font-size:11px;color:var(--text-600)">Se refleja en la ficha, directorio de Responsables y perfil sin duplicar registros.</small>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">DNI</label>
+            <input type="text" id="eud_dni" maxlength="12" value="${esc(initDni)}" placeholder="8 dígitos" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">N.° Celular</label>
+            <input type="text" id="eud_celular" value="${esc(initCelular)}" placeholder="Ej. 958032250" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Cargo oficial</label>
+            <input type="text" id="eud_cargo" value="${esc(initCargo)}" placeholder="Ej. Especialista / Coordinadora" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Especialista responsable / Área</label>
+            <input type="text" id="eud_especialista" value="${esc(initEsp)}" placeholder="Ej. Especialista Pedagógico" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Distrito(s)</label>
+            <input type="text" id="eud_distrito" value="${esc(initDistrito)}" placeholder="Ej. BREÑA, LIMA o UGEL 03" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">RED / REI asignada(s)</label>
+            <input type="text" id="eud_red" value="${esc(initRed)}" placeholder="Ej. 01, 08 o JEC o TODAS" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px" />
+          </div>
+
+          <div style="grid-column:span 2;display:flex;flex-direction:column;gap:6px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Modalidad(es) asignadas</label>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+              <label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#F8FAFC;cursor:pointer;font-size:12.5px;font-weight:600">
+                <input type="checkbox" class="eud_mod_cb" value="EBR" ${hasModEbr ? 'checked' : ''} style="width:15px;height:15px"> EBR (Directo REI)
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#F8FAFC;cursor:pointer;font-size:12.5px;font-weight:600">
+                <input type="checkbox" class="eud_mod_cb" value="EBE" ${hasModEbe ? 'checked' : ''} style="width:15px;height:15px"> EBE (Secundario)
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#F8FAFC;cursor:pointer;font-size:12.5px;font-weight:600">
+                <input type="checkbox" class="eud_mod_cb" value="JEC" ${hasModJec ? 'checked' : ''} style="width:15px;height:15px"> JEC (Secundario)
+              </label>
+            </div>
+          </div>
+
+          <div style="grid-column:span 2;display:flex;flex-direction:column;gap:4px">
+            <label style="font-size:12px;font-weight:700;color:var(--navy-900)">Rol en el sistema</label>
+            <select id="eud_role" ${isSelf ? 'disabled title="No puedes cambiar el rol de tu propia sesión activa"' : ''} style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13.5px;background:#FFFFFF">
+              <option value="general"${initRole === 'general' ? ' selected' : ''}>General (Especialista)</option>
+              <option value="admin"${initRole === 'admin' ? ' selected' : ''}>Administrador (Control total)</option>
+            </select>
+          </div>
+
+          <div style="grid-column:span 2">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--navy-900);font-weight:600;cursor:pointer">
+              <input type="checkbox" id="eud_sync_resp" ${linkedResp || initRole !== 'admin' ? 'checked' : ''} style="width:15px;height:15px">
+              Reflejar / actualizar en la sección Responsables (sin duplicar registro)
+            </label>
+          </div>
+
+          <div id="eudErrorAlert" style="grid-column:span 2;display:none;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:8px;padding:10px 12px;font-size:12.5px"></div>
+        </form>
+      </div>
+
+      <div class="downloadModalFooter" style="padding:14px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px">
+        <button type="button" class="btn secondary" id="btnCancelEditUserData">Cancelar</button>
+        <button type="button" class="btn" id="btnSaveEditUserData" style="background:var(--navy-900);border-color:var(--navy-900);color:#FFFFFF">💾 Guardar Cambios</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const closeModal = () => {
+    overlay.remove();
+    unlockBodyScroll();
+  };
+
+  overlay.querySelector('#btnCloseModalEditUserData')?.addEventListener('click', closeModal);
+  overlay.querySelector('#btnCancelEditUserData')?.addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+  const saveBtn = overlay.querySelector('#btnSaveEditUserData');
+  const errEl = overlay.querySelector('#eudErrorAlert');
+
+  saveBtn?.addEventListener('click', async () => {
+    errEl.style.display = 'none';
+    const nombre = (overlay.querySelector('#eud_nombre')?.value || '').trim();
+    const email = (overlay.querySelector('#eud_email')?.value || '').trim();
+    const dni = (overlay.querySelector('#eud_dni')?.value || '').trim();
+    const celular = (overlay.querySelector('#eud_celular')?.value || '').trim();
+    const cargo = (overlay.querySelector('#eud_cargo')?.value || '').trim();
+    const especialista = (overlay.querySelector('#eud_especialista')?.value || '').trim();
+    const distrito = (overlay.querySelector('#eud_distrito')?.value || '').trim();
+    const redRaw = (overlay.querySelector('#eud_red')?.value || '').trim();
+    const newRole = overlay.querySelector('#eud_role')?.value || initRole;
+    const selectedMods = Array.from(overlay.querySelectorAll('.eud_mod_cb:checked')).map(cb => cb.value);
+    const syncRespChecked = Boolean(overlay.querySelector('#eud_sync_resp')?.checked);
+
+    if (!nombre) {
+      errEl.textContent = 'Ingresa los nombres y apellidos completos.';
+      errEl.style.display = 'block';
+      return;
+    }
+    if (!email || !email.includes('@')) {
+      errEl.textContent = 'Ingresa un correo electrónico válido.';
+      errEl.style.display = 'block';
+      return;
+    }
+
+    const reiNums = (redRaw.match(/\d+/g) || []).map(normalizeReiNumber).filter(Boolean);
+    const reisToSave = reiNums.length ? reiNums : (redRaw ? [redRaw.toUpperCase()] : (userDoc.reis || ['TODAS']));
+    const modStr = selectedMods.join(', ') || userDoc.modalidad || 'EBR';
+    const now = Date.now();
+
+    try {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ Guardando...';
+
+      const rolePatch = {
+        nombre,
+        nombresApellidos: nombre,
+        email,
+        dni,
+        celular,
+        telefono: celular,
+        cargo,
+        especialista,
+        distrito,
+        red: normalizeReiList(redRaw) || redRaw,
+        reis: reisToSave,
+        modalidad: modStr,
+        modalidades: selectedMods.length ? selectedMods : (userDoc.modalidades || []),
+        role: isSelf ? initRole : newRole,
+        userType: (isSelf ? initRole : newRole) === 'admin' ? 'coordinador' : 'especialista',
+        actualizadoPor: currentUser?.email || 'admin',
+        actualizadoEn: now
+      };
+
+      await dbNs.collection('roles').doc(userDoc.id).set(rolePatch, { merge: true });
+
+      const updatedUserDoc = { ...userDoc, ...rolePatch };
+      if (state && Array.isArray(state.roles)) {
+        const idx = state.roles.findIndex(x => x.id === userDoc.id);
+        if (idx >= 0) state.roles[idx] = updatedUserDoc;
+        try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
+      }
+      if (typeof window !== 'undefined' && window.state?.currentUserRoleDoc?.id === userDoc.id) {
+        Object.assign(window.state.currentUserRoleDoc, rolePatch);
+        try { sessionStorage.setItem('agebre_user_doc_' + userDoc.id, JSON.stringify(window.state.currentUserRoleDoc)); } catch (_) {}
+      }
+
+      if (syncRespChecked) {
+        const respId = await syncUserToResponsable(updatedUserDoc, {
+          syncAsResponsable: true,
+          now,
+          nombre,
+          correo: email,
+          dni,
+          celular,
+          cargo,
+          especialista,
+          distrito,
+          red: redRaw,
+          modalidad: selectedMods.length ? selectedMods.join(' / ') : modStr
+        }, state, dbNs);
+
+        if (respId && Array.isArray(state?.colegios)) {
+          for (const col of state.colegios) {
+            if (col.responsableId === respId && (col.responsable !== nombre || col.responsableEmail !== email)) {
+              col.responsable = nombre;
+              col.responsableEmail = email;
+              col.updatedAt = now;
+              dbNs.collection('colegios').doc(col.id).set({ responsable: nombre, responsableEmail: email, updatedAt: now }, { merge: true }).catch(() => {});
+            }
+          }
+        }
+      }
+
+      try {
+        await dbNs.collection('logActividades').add({
+          tipo: 'EDICION_DATOS_USUARIO',
+          usuarioUid: userDoc.id,
+          usuarioEmail: email,
+          usuarioNombre: nombre,
+          modificadoPor: currentUser?.email || 'admin',
+          timestamp: now,
+          fecha: new Date().toISOString(),
+          detalle: `Datos de usuario actualizados por ${currentUser?.email || 'admin'}: ${nombre} (${email}), Mod: [${modStr}], RED: [${redRaw || '—'}]`
+        });
+      } catch (_) {}
+
+      showToast(`✓ Datos actualizados para ${nombre}.`);
+      closeModal();
+      if (typeof onComplete === 'function') onComplete();
+    } catch (err) {
+      console.error('Error al editar datos del usuario:', err);
+      errEl.textContent = 'No se pudo guardar en Firestore: ' + (err.message || err);
+      errEl.style.display = 'block';
+      saveBtn.disabled = false;
+      saveBtn.textContent = '💾 Guardar Cambios';
+    }
+  });
+}
+
 /**
  * Modal para modificar la jurisdicción (REIs y Modalidades) de un especialista desde la interfaz
  */
@@ -1735,6 +2142,26 @@ export function openEditUserJurisdictionModal(userDoc, dbNs, currentUser, stateO
         actualizadoPor: currentUser?.email || 'admin',
         actualizadoEn: Date.now()
       }, { merge: true });
+
+      const updatedJurisUser = {
+        ...userDoc,
+        modalidad: modalidadStr,
+        modalidades: selectedMods,
+        reis: reisToSave,
+        colegios: finalColegioIds,
+        accesoConcursos: hasConcursos,
+        actualizadoEn: Date.now()
+      };
+      if (state && Array.isArray(state.roles)) {
+        const uIdx = state.roles.findIndex(r => r.id === userDoc.id);
+        if (uIdx >= 0) state.roles[uIdx] = updatedJurisUser;
+        try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
+      }
+      await syncUserToResponsable(updatedJurisUser, {
+        modalidad: selectedMods.join(' / '),
+        red: reisToSave.includes('TODAS') ? (selectedMods.includes('JEC') && !selectedMods.includes('EBR') ? 'JEC' : 'TODAS') : reisToSave.join(', '),
+        colegios: finalColegioIds
+      }, state, dbNs).catch(e => console.warn('Aviso al sincronizar jurisdicción en responsables:', e));
 
       // Registrar auditoría en logActividades
       try {
@@ -2359,6 +2786,15 @@ function openCreateUserModal(dbNs, currentUser, stateOrOnComplete, onCompleteCb)
           state.roles.unshift(newUserRoleDoc);
         }
         try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
+      }
+
+      if (role !== 'admin') {
+        await syncUserToResponsable(newUserRoleDoc, {
+          syncAsResponsable: true,
+          modalidad: selectedMods.join(' / '),
+          red: reisToSave.includes('TODAS') ? (selectedMods.includes('JEC') && !selectedMods.includes('EBR') ? 'JEC' : 'TODAS') : reisToSave.join(', '),
+          colegios: finalColegioIds
+        }, state, dbNs).catch(e => console.warn('Aviso al sincronizar nuevo especialista en responsables:', e));
       }
 
       // 5. Registrar en logActividades para el Historial

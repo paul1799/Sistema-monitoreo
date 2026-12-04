@@ -80,9 +80,12 @@ export const JEC_SECCIONES = JEC_SECCIONES_OFICIALES;
  * @param {Object} [ft] - Definición de la ficha en el sistema
  * @returns {Array<Object>} Lista de 3 componentes con sus indicadores
  */
-export function obtenerComponentesJec(ft = null) {
+export function obtenerComponentesJec(ft = null, seccionesMomento = null) {
   let secciones = null;
-  if (ft && Array.isArray(ft.secciones) && ft.secciones.length > 0) {
+  // Secciones del momento exportado (1er, 2do o 3er) tienen prioridad sobre ft.secciones
+  if (Array.isArray(seccionesMomento) && seccionesMomento.length > 0) {
+    secciones = seccionesMomento;
+  } else if (ft && Array.isArray(ft.secciones) && ft.secciones.length > 0) {
     secciones = ft.secciones;
   }
 
@@ -110,6 +113,8 @@ export function obtenerComponentesJec(ft = null) {
   }
 
   return secciones.map((sec, secIdx) => {
+    // Secciones de rúbrica 1-2-3 (1er momento JEC): se exportan como puntaje, no como SI/NO
+    const esRubrica = /escala_?1_?3/i.test(String(sec.tipo || sec.tipoRespuesta || sec.escala || ''));
     const items = (sec.items || []).map((it, itIdx) => {
       const numVal = it.numero !== undefined ? it.numero : (itIdx + 1);
       return {
@@ -117,7 +122,7 @@ export function obtenerComponentesJec(ft = null) {
         numero: numVal,
         num: String(numVal).padStart(2, '0'),
         texto: it.texto || it.descripcion || '',
-        tipo: it.tipo || sec.tipoRespuesta || 'si_no_na',
+        tipo: esRubrica ? 'escala1_3' : (it.tipo || sec.tipoRespuesta || 'si_no_na'),
         aliasKeys: [it.id, `item_${numVal}`, String(numVal), String(itIdx + 1).padStart(2, '0')].filter(Boolean)
       };
     });
@@ -126,6 +131,7 @@ export function obtenerComponentesJec(ft = null) {
       id: sec.id || `sec_${secIdx + 1}`,
       nombre: sec.nombre || `COMPONENTE 0${secIdx + 1}`,
       color: sec.color || (secIdx === 0 ? 'emerald' : (secIdx === 1 ? 'purple' : 'amber')),
+      esRubrica,
       items
     };
   });

@@ -11,14 +11,15 @@ import {
   normalizeText,
   normalizeReiNumber,
   cleanForFirestore
-} from '../../core/utils/index.js';
+} from '../../core/utils/index.js?v=20261126_v2';
 import {
   getAppState,
   clearEditMode
 } from '../../core/state/app-state.js';
 import {
-  getResponsableForColegio
-} from '../../ui/scoring.js';
+  getResponsableForColegio,
+  getPrimaryResponsablesForRed
+} from '../../ui/scoring.js?v=20261126_v2';
 import {
   calcScore,
   isFichaCoordTutoriaJec,
@@ -27,7 +28,7 @@ import {
   REGLA_NIVEL_COORD_TUTORIA_JEC,
   REGLA_NIVEL_COORD_PEDAGOGICO,
   ESPECIALISTA_JEC_OFICIAL
-} from '../../calcEngine.js?v=20261103_v8';
+} from '../../calcEngine.js?v=20261126_v2';
 import { syncDirectivosFromFicha } from '../../directorio.js?v=20261013_v1';
 import { isFichaCebeGestion, guardarFormularioCebe } from '../../cebe-gestion.js';
 import { isFichaPriteGestion, guardarFormularioPrite } from '../../prite-gestion.js';
@@ -112,17 +113,7 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
         }
       }
       if (!finalResp && ebrData.red && activeState.responsables && activeState.responsables.length) {
-        const cReiNum = normalizeReiNumber(ebrData.red);
-        const cReiNorm = normalizeText(ebrData.red);
-        const redMatches = activeState.responsables.filter(r => {
-          if (!r.red) return false;
-          if (cReiNum) {
-            const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-            if (rNums.includes(cReiNum)) return true;
-          }
-          const rRedNorm = normalizeText(r.red);
-          return rRedNorm.includes(cReiNorm) || cReiNorm.includes(rRedNorm);
-        });
+        const redMatches = getPrimaryResponsablesForRed(activeState.responsables, ebrData.red, { ft, includeSecondaryFallback: true });
         if (redMatches.length === 1) {
           finalResp = (redMatches[0].nombresApellidos || redMatches[0].especialista || '').trim();
         }
@@ -566,17 +557,7 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
       }
       if (!responsableVal || !responsableVal.trim() || /^\d+$/.test(responsableVal.trim())) {
         if (redVal && redVal !== 'No aplica' && activeState.responsables && activeState.responsables.length) {
-          const redNum = normalizeReiNumber(redVal);
-          const redNorm = normalizeText(redVal);
-          const redMatches = activeState.responsables.filter(r => {
-            if (!r.red) return false;
-            if (redNum) {
-              const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-              if (rNums.includes(redNum)) return true;
-            }
-            const rRedNorm = normalizeText(r.red);
-            return rRedNorm.includes(redNorm) || redNorm.includes(rRedNorm);
-          });
+          const redMatches = getPrimaryResponsablesForRed(activeState.responsables, redVal, { ft, includeSecondaryFallback: true });
           if (redMatches.length === 1 && (redMatches[0].nombresApellidos || redMatches[0].especialista)) {
             responsableVal = (redMatches[0].nombresApellidos || redMatches[0].especialista).trim();
           }

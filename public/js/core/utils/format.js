@@ -3,7 +3,7 @@
    UGEL 03 · Sistema de Monitoreo y Acompañamiento 2026
    ========================================================================= */
 
-import { normalizeText } from './text.js';
+import { normalizeText, normalizeReiNumber, normalizeReiList } from './text.js';
 
 /* ── Formateador Unificado de Nombres ───────────────────────────────────── */
 export function formatearNombre(p) {
@@ -128,5 +128,244 @@ export function isEbeOrPriteResponsable(r) {
 export function isFichaActiva(ft) {
   if (!ft) return false;
   return ft.activo !== false;
+}
+
+/**
+ * Normaliza la modalidad de un especialista/responsable preservando EBR, EBE, JEC y combinaciones.
+ * Corrige casos legados donde la especialista JEC aparecía marcada como 'EBR'.
+ */
+export function normalizeResponsableModalidad(rawMod, extraHint = null) {
+  const rawStr = Array.isArray(rawMod)
+    ? rawMod.join(', ')
+    : String(rawMod || '');
+  const mNorm = normalizeText(rawStr);
+
+  const hintRed = normalizeText(extraHint?.red || (Array.isArray(extraHint?.reis) ? extraHint.reis.join(' ') : '') || '');
+  const hintEsp = normalizeText(extraHint?.especialista || '');
+  const hintCargo = normalizeText(extraHint?.cargo || '');
+  const hintCorreo = normalizeText(extraHint?.correo || extraHint?.email || '');
+
+  const isExplicitJecPerson = Boolean(
+    hintCorreo === 'farias@ugel03.gob.pe' ||
+    ((hintRed === 'jec' || hintRed.includes('mse jec')) && !(String(extraHint?.red || '').match(/\d+/))) ||
+    hintEsp.includes('jec') ||
+    hintCargo.includes('jec')
+  );
+
+  if (mNorm.includes('todas')) return 'TODAS';
+
+  const hasEbe = mNorm.includes('ebe') || mNorm.includes('prite') || mNorm.includes('cebe') || mNorm.includes('ambas');
+  const hasJec = mNorm.includes('jec') || isExplicitJecPerson;
+  let hasEbr = mNorm.includes('ebr') || mNorm.includes('ambas');
+
+  if (isExplicitJecPerson && !mNorm.includes('ebe') && !mNorm.includes('jec') && (mNorm === '' || mNorm === 'ebr')) {
+    hasEbr = false;
+  }
+
+  const parts = [];
+  if (hasEbr) parts.push('EBR');
+  if (hasEbe) parts.push('EBE');
+  if (hasJec) parts.push('JEC');
+  if (parts.length > 0) return parts.join(' / ');
+  return rawStr.trim();
+}
+
+/**
+ * Clasifica si un responsable es primario para EBR/REIs o secundario (EBE / JEC).
+ */
+export function classifyResponsableModalidad(r) {
+  if (!r || typeof r !== 'object') {
+    return { hasEbr: false, hasEbe: false, hasJec: false, isPrimaryEbr: false, isSecondaryForEbr: false };
+  }
+  const normalized = normalizeResponsableModalidad(r.modalidades || r.modalidad, r);
+  const up = normalized.toUpperCase();
+  const hasEbr = up.includes('EBR') || up === 'TODAS';
+  const hasEbe = up.includes('EBE') || isEbeOrPriteResponsable(r) || up === 'TODAS';
+  const hasJec = up.includes('JEC') || up === 'TODAS';
+  return {
+    normalized,
+    hasEbr,
+    hasEbe,
+    hasJec,
+    isPrimaryEbr: hasEbr,
+    isSecondaryForEbr: !hasEbr && (hasEbe || hasJec)
+  };
+}
+
+/**
+ * Deduplica responsables por correo/nombre y los sincroniza con usuarios activos (roles)
+ * sin generar duplicados y preservando los datos completos de la sección Responsables.
+ */
+export function mergeAndDeduplicateResponsables(responsablesList = [], rolesList = [], jecFallback = null) {
+  const byKey = new Map();
+  const emailToKey = new Map();
+  const nameToKey = new Map();
+
+  const pickVal = (a, b, preferSecond = false) => {
+    const sa = (a === undefined || a === null) ? '' : String(a).trim();
+    const sb = (b === undefined || b === null) ? '' : String(b).trim();
+    const validA = sa && sa !== '—' && sa !== '-';
+    const validB = sb && sb !== '—' && sb !== '-';
+    if (preferSecond) return validB ? sb : (validA ? sa : '');
+    return validA ? sa : (validB ? sb : '');
+  };
+
+  const mergeColegios = (c1, c2) => {
+    const set = new Set();
+    (Array.isArray(c1) ? c1 : []).forEach(x => { if (x && x !== 'TODAS' && x !== 'TODOS') set.add(String(x)); });
+    (Array.isArray(c2) ? c2 : []).forEach(x => { if (x && x !== 'TODAS' && x !== 'TODOS') set.add(String(x)); });
+    return Array.from(set);
+  };
+
+  const mergeTwo = (base, inc, preferInc = false) => {
+    const isBaseSynthetic = !base.id || base.id === 'resp_jec_fanny_arias' || base._fromUserRole === true;
+    const isIncSynthetic = !inc.id || inc.id === 'resp_jec_fanny_arias' || inc._fromUserRole === true;
+    const baseUpdated = Number(base.updatedAt || base.actualizadoEn || 0);
+    const incUpdated = Number(inc.updatedAt || inc.actualizadoEn || 0);
+    const incIsNewer = incUpdated > baseUpdated;
+    const useInc = Boolean(preferInc || (incIsNewer && !isIncSynthetic));
+    const chosenId = (!isBaseSynthetic && !isIncSynthetic)
+      ? (incIsNewer ? inc.id : base.id)
+      : ((!isBaseSynthetic) ? base.id : ((!isIncSynthetic) ? inc.id : (base.id || inc.id)));
+
+    const mergedBase = {
+      ...base,
+      ...(useInc ? inc : {}),
+      id: chosenId,
+      uid: base.uid || inc.uid || '',
+      dni: pickVal(base.dni, inc.dni, useInc),
+      correo: pickVal(base.correo || base.email, inc.correo || inc.email, useInc),
+      nombresApellidos: pickVal(base.nombresApellidos || base.nombre, inc.nombresApellidos || inc.nombre, useInc),
+      cargo: pickVal(base.cargo, inc.cargo, useInc),
+      especialista: pickVal(base.especialista, inc.especialista, useInc),
+      distrito: (() => {
+        const dA = String(base.distrito || '').trim();
+        const dB = String(inc.distrito || '').trim();
+        if (useInc && dB && dB !== '—' && dB !== 'UGEL 03') return dB;
+        if (dA && dA !== '—' && dA !== 'UGEL 03') return dA;
+        if (dB && dB !== '—') return dB;
+        return dA || dB || '';
+      })(),
+      celular: pickVal(base.celular || base.telefono, inc.celular || inc.telefono, useInc),
+      red: (() => {
+        const rA = String(base.red || '').trim();
+        const rB = String(inc.red || '').trim();
+        const isGenericA = !rA || rA === '—' || rA.toUpperCase() === 'TODAS' || rA.toUpperCase().includes('MSE JEC');
+        const isGenericB = !rB || rB === '—' || rB.toUpperCase() === 'TODAS' || rB.toUpperCase().includes('MSE JEC');
+        if (!isGenericA && isGenericB) return rA;
+        if (isGenericA && !isGenericB) return rB;
+        return pickVal(rA, rB, useInc);
+      })(),
+      colegios: mergeColegios(base.colegios, inc.colegios),
+      createdAt: Math.min(Number(base.createdAt) || Date.now(), Number(inc.createdAt) || Date.now()),
+      updatedAt: Math.max(baseUpdated, incUpdated),
+      _mergedIds: Array.from(new Set([...(base._mergedIds || (base.id ? [base.id] : [])), ...(inc.id ? [inc.id] : [])]))
+    };
+    const modA = normalizeResponsableModalidad(base.modalidades || base.modalidad, base);
+    const modB = normalizeResponsableModalidad(inc.modalidades || inc.modalidad, inc);
+    mergedBase.modalidad = pickVal(modA, modB, useInc || (modB === 'JEC' && modA === 'EBR'));
+    delete mergedBase._fromUserRole;
+    if (isBaseSynthetic && isIncSynthetic && (base._fromUserRole || inc._fromUserRole)) {
+      mergedBase._fromUserRole = true;
+    }
+    return mergedBase;
+  };
+
+  const registerRecord = (rec, preferInc = false) => {
+    if (!rec || typeof rec !== 'object') return;
+    const emailNorm = normalizeText(rec.correo || rec.email || '');
+    const nameNorm = normalizeText(rec.nombresApellidos || rec.nombre || '');
+    if (!emailNorm && !nameNorm) return;
+
+    let key = (emailNorm && emailToKey.get(emailNorm)) || (nameNorm && nameToKey.get(nameNorm));
+    if (!key) {
+      key = emailNorm || ('name:' + nameNorm);
+      byKey.set(key, {
+        ...rec,
+        correo: String(rec.correo || rec.email || '').trim(),
+        nombresApellidos: String(rec.nombresApellidos || rec.nombre || '').trim(),
+        modalidad: normalizeResponsableModalidad(rec.modalidades || rec.modalidad, rec),
+        _mergedIds: rec.id ? [rec.id] : []
+      });
+    } else {
+      const existing = byKey.get(key);
+      byKey.set(key, mergeTwo(existing, rec, preferInc));
+    }
+    const cur = byKey.get(key);
+    const finalEmail = normalizeText(cur.correo || '');
+    const finalName = normalizeText(cur.nombresApellidos || '');
+    if (finalEmail) emailToKey.set(finalEmail, key);
+    if (finalName) nameToKey.set(finalName, key);
+  };
+
+  // 1. Consolidar todos los registros existentes en la colección `responsables`
+  (Array.isArray(responsablesList) ? responsablesList : []).forEach(r => registerRecord(r, false));
+
+  // 2. Sincronizar especialistas/responsables registrados desde `roles` sin duplicar
+  const activeRoles = (Array.isArray(rolesList) ? rolesList : []).filter(u => {
+    if (!u || u.eliminado === true) return false;
+    const st = String(u.estado || '').toLowerCase();
+    return st !== 'inactivo' && st !== 'revocado' && st !== 'eliminado' && st !== 'baja';
+  });
+
+  activeRoles.forEach(u => {
+    const emailNorm = normalizeText(u.email || u.correo || '');
+    const nameNorm = normalizeText(u.nombre || u.nombresApellidos || '');
+    const alreadyInResp = Boolean(
+      (emailNorm && emailToKey.has(emailNorm)) ||
+      (nameNorm && nameToKey.has(nameNorm))
+    );
+    const isSpecialistRole = (u.role && u.role !== 'admin') || u.userType === 'especialista' || !u.role;
+    if (!alreadyInResp && !isSpecialistRole) return;
+
+    const uReisStr = Array.isArray(u.reis)
+      ? (u.reis.includes('TODAS') ? (String(u.modalidad || '').toUpperCase().includes('JEC') ? 'JEC' : 'TODAS') : u.reis.map(normalizeReiNumber).filter(Boolean).join(', '))
+      : (normalizeReiList(u.red || u.reis) || String(u.red || u.reis || '').trim());
+
+    const mappedFromUser = {
+      id: u.responsableId || ('usr_' + (u.id || emailNorm)),
+      uid: u.id || '',
+      correo: (u.email || u.correo || '').trim(),
+      nombresApellidos: (u.nombresApellidos || u.nombre || '').trim(),
+      dni: (u.dni || '').trim(),
+      celular: (u.celular || u.telefono || '').trim(),
+      cargo: (u.cargo || '').trim() || (alreadyInResp ? '' : 'Especialista'),
+      especialista: (u.especialista || '').trim() || (alreadyInResp ? '' : 'Especialista Pedagógico'),
+      distrito: (u.distrito || '').trim() || (alreadyInResp ? '' : 'UGEL 03'),
+      modalidad: normalizeResponsableModalidad(u.modalidades || u.modalidad, { ...u, red: u.red || uReisStr }),
+      red: u.red || uReisStr || '',
+      colegios: Array.isArray(u.colegios) ? u.colegios.filter(x => x !== 'TODAS' && x !== 'TODOS') : [],
+      createdAt: u.createdAt || Date.now(),
+      updatedAt: u.actualizadoEn || u.updatedAt || u.createdAt || 0,
+      _fromUserRole: !alreadyInResp
+    };
+
+    const existingKey = (emailNorm && emailToKey.get(emailNorm)) || (nameNorm && nameToKey.get(nameNorm));
+    const existingRec = existingKey ? byKey.get(existingKey) : null;
+    const preferUser = Boolean(existingRec && (Number(u.actualizadoEn || 0) > Number(existingRec.updatedAt || 0)));
+    registerRecord(mappedFromUser, preferUser);
+  });
+
+  // 3. Garantizar respaldo oficial JEC solo si Fanny no existe aún
+  if (jecFallback && !emailToKey.has(normalizeText(jecFallback.correo || 'farias@ugel03.gob.pe'))) {
+    const hasFannyByName = Array.from(nameToKey.keys()).some(n => n.includes('fanny') && n.includes('arias'));
+    if (!hasFannyByName) {
+      registerRecord({
+        id: 'resp_jec_fanny_arias',
+        nombresApellidos: jecFallback.nombresApellidos,
+        cargo: jecFallback.cargo,
+        especialista: jecFallback.area || jecFallback.especialidad,
+        modalidad: jecFallback.modalidad || 'JEC',
+        red: jecFallback.red,
+        distrito: jecFallback.distrito || 'UGEL 03',
+        entidad: jecFallback.entidad || 'UGEL 03',
+        correo: jecFallback.correo || 'farias@ugel03.gob.pe'
+      }, false);
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) =>
+    (a.nombresApellidos || a.especialista || '').localeCompare(b.nombresApellidos || b.especialista || '', 'es')
+  );
 }
 

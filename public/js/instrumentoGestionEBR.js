@@ -115,16 +115,60 @@ const VISITA_2_SECCIONES = [
   }
 ];
 
+const VISITA_3_SECCIONES = [
+  {
+    codigo: '6.1', nombre: 'Monitoreo y balance a la practica pedagogica (Salida)',
+    items: [
+      { codigo: 'ITEM_6.1.1', codigoV: 'V3_ITEM_6.1.1', numFicha: 1, texto: 'El equipo directivo cuenta con el reporte consolidado de las visitas de monitoreo realizadas durante el ano escolar, socializado con el equipo docente.' },
+      { codigo: 'ITEM_6.1.2', codigoV: 'V3_ITEM_6.1.2', numFicha: 2, texto: 'El equipo directivo realizo la sistematizacion del monitoreo en su etapa de salida, identificando el avance en el desempeno docente respecto a la linea de base.' },
+      { codigo: 'ITEM_6.1.3', codigoV: 'V3_ITEM_6.1.3', numFicha: 3, texto: 'El equipo directivo sistematiza y analiza los resultados del monitoreo en las semanas de gestion de cierre del ano escolar.' }
+    ]
+  },
+  {
+    codigo: '6.2', nombre: 'Fortalecimiento de competencias y comunidades de aprendizaje',
+    items: [
+      { codigo: 'ITEM_6.2.1', codigoV: 'V3_ITEM_6.2.1', numFicha: 4, texto: 'El equipo directivo evaluo el cumplimiento del Plan de Acciones Formativas y el impacto de los talleres/GIA en la practica pedagogica.' },
+      { codigo: 'ITEM_6.2.2', codigoV: 'V3_ITEM_6.2.2', numFicha: 5, texto: 'Se cuenta con evidencias de la consolidacion de Comunidades de Aprendizaje Profesional (CAP) o trabajo colegiado continuo.' }
+    ]
+  },
+  {
+    codigo: '6.3', nombre: 'Evaluacion y logros de aprendizaje (Salida)',
+    items: [
+      { codigo: 'ITEM_6.3.1', codigoV: 'V3_ITEM_6.3.1', numFicha: 6, texto: 'Los directivos sistematizan, analizan y reflexionan sobre los resultados de la evaluacion de salida de los estudiantes por competencias.' },
+      { codigo: 'ITEM_6.3.2', codigoV: 'V3_ITEM_6.3.2', numFicha: 7, texto: 'El equipo directivo evaluo los resultados del Plan de Refuerzo Escolar y las metas de aprendizaje alcanzadas al termino del ano lectivo.' },
+      { codigo: 'ITEM_6.3.3', codigoV: 'V3_ITEM_6.3.3', numFicha: 8, texto: 'La IE comunica a los padres de familia los resultados finales del aprendizaje de manera oportuna y transparente.' }
+    ]
+  },
+  {
+    codigo: '6.4', nombre: 'Gestion de recursos, espacios educativos y materiales',
+    items: [
+      { codigo: 'ITEM_6.4.1', codigoV: 'V3_ITEM_6.4.1', numFicha: 9, texto: 'El equipo directivo realizo el balance de uso adecuado de cuadernos de trabajo y textos escolares MINEDU entregados en el ano lectivo.' },
+      { codigo: 'ITEM_6.4.2', codigoV: 'V3_ITEM_6.4.2', numFicha: 10, texto: 'Se constata la adecuada conservacion, inventario y custodia de los materiales educativos y recursos tecnologicos para el siguiente periodo escolar.' },
+      { codigo: 'ITEM_6.4.3', codigoV: 'V3_ITEM_6.4.3', numFicha: 11, texto: 'El equipo directivo evaluo los avances y productos logrados en el Aula de Innovacion Pedagogica (AIP) y la estrategia TIC.' }
+    ]
+  },
+  {
+    codigo: '6.5', nombre: 'Innovacion, proyectos ambientales y cierre de gestion',
+    items: [
+      { codigo: 'ITEM_6.5.1', codigoV: 'V3_ITEM_6.5.1', numFicha: 12, texto: 'La IE evaluo los resultados de la implementacion de las Buenas Practicas pedagogicas o Proyectos de Innovacion desarrollados en el ano.', tieneProyectosList: true },
+      { codigo: 'ITEM_6.5.2', codigoV: 'V3_ITEM_6.5.2', numFicha: 13, texto: 'La IE evaluo la ejecucion del Plan Lector institucional y los niveles de comprension lectora logrados por los estudiantes.' },
+      { codigo: 'ITEM_6.5.3', codigoV: 'V3_ITEM_6.5.3', numFicha: 14, texto: 'La IE evaluo la ejecucion de las actividades del PEAI (enfoque ambiental) y simulacros de gestion del riesgo ejecutados.' },
+      { codigo: 'ITEM_6.5.4', codigoV: 'V3_ITEM_6.5.4', numFicha: 15, texto: 'El equipo directivo registra oportunamente en el SIMON el cierre y reporte de los planes de monitoreo correspondientes.' }
+    ]
+  }
+];
+
 const _VERSIONES = {};
 _VERSIONES[VERSION_ACTIVA + '_visita1'] = { id: VERSION_ACTIVA + '_visita1', version: VERSION_ACTIVA, visita: 1, etiqueta: 'Visita 1 - Primer momento', prefijoIndicadores: '4', normativa: 'RVM N.o 094-2025-MINEDU', totalItems: 19, totalAspectos: 5, tieneTablasDocentes: false, secciones: VISITA_1_SECCIONES };
 _VERSIONES[VERSION_ACTIVA + '_visita2'] = { id: VERSION_ACTIVA + '_visita2', version: VERSION_ACTIVA, visita: 2, etiqueta: 'Visita 2 - Segundo momento', prefijoIndicadores: '6', normativa: 'RM N.o 501-2025-MINEDU', totalItems: 23, totalAspectos: 5, tieneTablasDocentes: true, secciones: VISITA_2_SECCIONES };
+_VERSIONES[VERSION_ACTIVA + '_visita3'] = { id: VERSION_ACTIVA + '_visita3', version: VERSION_ACTIVA, visita: 3, etiqueta: 'Visita 3 - Tercer momento', prefijoIndicadores: '6', normativa: 'RM N.o 501-2025-MINEDU', totalItems: 15, totalAspectos: 5, tieneTablasDocentes: true, secciones: VISITA_3_SECCIONES };
 
 export const INSTRUMENTO_EBR = {
   versiones: _VERSIONES,
   activo: VERSION_ACTIVA,
   getConfig(visita, version) {
     const v = version || this.activo;
-    return this.versiones[v + '_visita' + visita] || (visita === 2 ? _VERSIONES[VERSION_ACTIVA + '_visita2'] : _VERSIONES[VERSION_ACTIVA + '_visita1']);
+    return this.versiones[v + '_visita' + visita] || (Number(visita) === 3 ? _VERSIONES[VERSION_ACTIVA + '_visita3'] : (Number(visita) === 2 ? _VERSIONES[VERSION_ACTIVA + '_visita2'] : _VERSIONES[VERSION_ACTIVA + '_visita1']));
   },
   getItems(visita, version) {
     const cfg = this.getConfig(visita, version);

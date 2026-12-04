@@ -1,4 +1,4 @@
-﻿/**
+/**
  * public/js/calc/reglas.js
  * Reglas de nivel predefinidas para los diferentes instrumentos de monitoreo
  * UGEL 03 Â· AGEBRE
@@ -148,7 +148,7 @@ export const ESPECIALISTA_JEC_OFICIAL = {
   cargo: 'Especialista de JEC',
   especialidad: 'Especialista JEC',
   area: 'AGEBRE – JEC',
-  modalidad: 'EBR',
+  modalidad: 'JEC',
   red: 'MSE JEC (Todas las REI)',
   distrito: 'UGEL 03',
   entidad: 'UGEL 03',

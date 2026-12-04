@@ -8,7 +8,7 @@ import { normalizarPersona } from './exportarMatriz.js?v=20260930_v4';
 import {
   INSTRUMENTO_EBR,
   valorANumericoEbr
-} from './instrumentoGestionEBR.js?v=20261001_v1';
+} from './instrumentoGestionEBR.js?v=20261203_v1';
 
 /**
  * Constante configurable (Sección 7 del prompt):
@@ -50,6 +50,14 @@ const TITULOS_ASPECTOS_V2 = {
   '6.3': '6.3 EVALUACIÓN DE LOS APRENDIZAJES / REFUERZO ESCOLAR',
   '6.4': '6.4 USO DE MATERIALES Y ESPACIOS EDUCATIVOS',
   '6.5': '6.5 OTROS ASPECTOS'
+};
+
+const TITULOS_ASPECTOS_V3 = {
+  '6.1': '6.1 MONITOREO Y BALANCE A LA PRÁCTICA PEDAGÓGICA (SALIDA)',
+  '6.2': '6.2 FORTALECIMIENTO DE COMPETENCIAS Y COMUNIDADES DE APRENDIZAJE',
+  '6.3': '6.3 EVALUACIÓN Y LOGROS DE APRENDIZAJE (SALIDA)',
+  '6.4': '6.4 GESTIÓN DE RECURSOS, ESPACIOS EDUCATIVOS Y MATERIALES',
+  '6.5': '6.5 INNOVACIÓN, PROYECTOS AMBIENTALES Y CIERRE DE GESTIÓN'
 };
 
 const TITULOS_ASPECTOS_V1 = {
@@ -144,7 +152,7 @@ export async function exportarTableroEBRCompleto(submissions, visita, colegios, 
 
   // Defensa estricta: asegurar que no haya fichas de otra visita
   for (const s of fichasVisita) {
-    const sVis = Number(s.visita) || 1;
+    const sVis = Number(s.visita) || (Array.isArray(s.respuestas) && s.respuestas.some(r => String(r?.id || '').startsWith('ge3_')) ? 3 : (Array.isArray(s.respuestas) && s.respuestas.some(r => String(r?.id || '').startsWith('ge2_')) ? 2 : 1));
     if (sVis !== v) {
       const err = new Error(`Error 400: La ficha de la IE ${s.institucion || s.codigoLocal} pertenece a la Visita ${sVis}, no a la Visita ${v}.`);
       err.status = 400;
@@ -648,9 +656,11 @@ function _construirHojaAspecto(ws, sec, tableName, filas, visita, aspectIndex) {
   ws.getColumn(3 + numItems + 2).width = 34; // Observaciones
 
   // Fila 1: Título de la dimensión combinado (exacto, con tildes y mayúsculas)
-  const tituloAspecto = visita === 2
-    ? (TITULOS_ASPECTOS_V2[sec.codigo] || `${sec.codigo} ${sec.nombre.toUpperCase()}`)
-    : (TITULOS_ASPECTOS_V1[sec.codigo] || `${sec.codigo} ${sec.nombre.toUpperCase()}`);
+  const tituloAspecto = visita === 3
+    ? (TITULOS_ASPECTOS_V3[sec.codigo] || TITULOS_ASPECTOS_V2[sec.codigo] || `${sec.codigo} ${sec.nombre.toUpperCase()}`)
+    : (visita === 2
+      ? (TITULOS_ASPECTOS_V2[sec.codigo] || `${sec.codigo} ${sec.nombre.toUpperCase()}`)
+      : (TITULOS_ASPECTOS_V1[sec.codigo] || `${sec.codigo} ${sec.nombre.toUpperCase()}`));
 
   ws.mergeCells(1, 1, 1, numCols);
   const cTit = ws.getCell(1, 1);

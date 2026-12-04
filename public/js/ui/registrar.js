@@ -4,7 +4,7 @@
  * UGEL 03 – AGEBRE – Fase 4 Reorganización
  */
 
-export * from '../features/registrar/index.js?v=20261125_v2';
+export * from '../features/registrar/index.js?v=20261126_v2';
 
 export {
   registrarSubTab,

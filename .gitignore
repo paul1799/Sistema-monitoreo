@@ -1,8 +1,14 @@
-node_modules/
-.firebase/
-scripts/serviceAccountKey.json
-*.log
-scripts/serviceAccountKey*
-.vscode/
-.antigravity/
+# Credenciales: NUNCA subir a git ni a public/
 serviceAccountKey.json
+**/serviceAccountKey.json
+.env
+.env.*
+functions/.env*
+.runtimeconfig.json
+
+# Dependencias y artefactos
+node_modules/
+functions/node_modules/
+.firebase/
+firebase-debug.log
+firestore-debug.log

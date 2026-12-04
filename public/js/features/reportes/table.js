@@ -1,4 +1,4 @@
-﻿/* =========================================================================
+/* =========================================================================
    features/reportes/table.js — Generación de tablas, filas pendientes y detalle
    UGEL 03 · AGEBRE · Fase 2 Reorganización
    ========================================================================= */
@@ -10,6 +10,7 @@ import {
   isFichaEbrGestionEscolar,
   getMomentoVisitaEbr,
   getNivelEbrGestion,
+  getReglaNivelEbrGestion,
   isFichaCoordTutoriaJec,
   isFichaCoordPedagogico,
   isFichaMonitoreoDocente,
@@ -75,13 +76,14 @@ export function buildDetail(s) {
   const isEbr = isFichaEbrGestionEscolar(s);
   if (isEbr) {
     const v = getMomentoVisitaEbr(s);
-    const maxPts = v === 2 ? 69 : 57;
+    const defaultCount = v === 3 ? 15 : (v === 2 ? 23 : 19);
+    const maxCount = defaultCount;
+    const maxPts = v === 3 ? 45 : (v === 2 ? 69 : 57);
     let puntaje = (s.puntaje !== undefined && s.puntaje !== null) ? Number(s.puntaje) : null;
     if ((puntaje === null || puntaje > maxPts) && Array.isArray(s.respuestas) && s.respuestas.length > 0) {
       let pSum = 0;
       let itemsAnswered = 0;
       const seenNums = new Set();
-      const maxCount = v === 2 ? 23 : 19;
       s.respuestas.forEach(r => {
         let num = r?.num;
         if (!num && r?.id) {
@@ -103,13 +105,19 @@ export function buildDetail(s) {
     }
 
     let maxAplicable = null;
-    if (s._tempItemsAnswered > 0 && s._tempItemsAnswered < (v === 2 ? 23 : 19)) {
+    if (s._tempItemsAnswered > 0 && s._tempItemsAnswered < maxCount) {
       maxAplicable = s._tempItemsAnswered * 3;
     }
 
     if (puntaje === null) puntaje = 0;
     const nivelObj = getNivelEbrGestion(puntaje, v, maxAplicable);
-    const momentoStr = v === 2 ? '2.° Momento (Visita 2 · 23 ítems · Máx 69 pts)' : '1.er Momento (Visita 1 · 19 ítems · Máx 57 pts)';
+    const reglaEbr = getReglaNivelEbrGestion(v, maxCount);
+    const rLog = reglaEbr.rangos.find(r => r.nivel === 'Logrado') || { min: v === 3 ? 31 : (v === 2 ? 47 : 39), max: maxPts };
+    const rProc = reglaEbr.rangos.find(r => r.nivel === 'Proceso') || { min: v === 3 ? 16 : (v === 2 ? 24 : 20), max: rLog.min - 1 };
+    const rIni = reglaEbr.rangos.find(r => r.nivel === 'Inicio') || { min: 0, max: Math.max(0, rProc.min - 1) };
+    const momentoStr = v === 3
+      ? `3.er Momento (Visita 3 · ${maxCount} ítems · Máx ${maxPts} pts)`
+      : (v === 2 ? '2.° Momento (Visita 2 · 23 ítems · Máx 69 pts)' : '1.er Momento (Visita 1 · 19 ítems · Máx 57 pts)');
 
     ebrGestionBanner = `
       <div style="margin-bottom:14px;padding:14px 16px;border-radius:8px;background:var(--surface-card,#ffffff);border:1px solid var(--border-soft,#e2e8f0);box-shadow:0 1px 3px rgba(0,0,0,0.05)">
@@ -132,19 +140,19 @@ export function buildDetail(s) {
               </tr>
             </thead>
             <tbody>
-              <tr style="${puntaje >= (v === 2 ? 47 : 39) ? 'background:rgba(22,163,74,0.12);font-weight:700' : ''}">
-                <td style="padding:5px 8px;color:#16a34a">LOGRADO ${puntaje >= (v === 2 ? 47 : 39) ? '✓ (Obtenido)' : ''}</td>
-                <td style="padding:5px 8px;text-align:center">${v === 2 ? 'De 47 a 69 pts' : 'De 39 a 57 pts'}</td>
+              <tr style="${puntaje >= rLog.min ? 'background:rgba(22,163,74,0.12);font-weight:700' : ''}">
+                <td style="padding:5px 8px;color:#16a34a">LOGRADO ${puntaje >= rLog.min ? '✓ (Obtenido)' : ''}</td>
+                <td style="padding:5px 8px;text-align:center">De ${rLog.min} a ${rLog.max} pts</td>
                 <td style="padding:5px 8px">Evidencia nivel óptimo en las condiciones y compromisos de gestión escolar.</td>
               </tr>
-              <tr style="${puntaje >= (v === 2 ? 24 : 20) && puntaje <= (v === 2 ? 46 : 38) ? 'background:rgba(217,119,6,0.12);font-weight:700' : ''}">
-                <td style="padding:5px 8px;color:#d97706">PROCESO ${puntaje >= (v === 2 ? 24 : 20) && puntaje <= (v === 2 ? 46 : 38) ? '✓ (Obtenido)' : ''}</td>
-                <td style="padding:5px 8px;text-align:center">${v === 2 ? 'De 24 a 46 pts' : 'De 20 a 38 pts'}</td>
+              <tr style="${puntaje >= rProc.min && puntaje <= rProc.max ? 'background:rgba(217,119,6,0.12);font-weight:700' : ''}">
+                <td style="padding:5px 8px;color:#d97706">PROCESO ${puntaje >= rProc.min && puntaje <= rProc.max ? '✓ (Obtenido)' : ''}</td>
+                <td style="padding:5px 8px;text-align:center">De ${rProc.min} a ${rProc.max} pts</td>
                 <td style="padding:5px 8px">En proceso de implementación; requiere consolidar acciones de mejora.</td>
               </tr>
-              <tr style="${puntaje <= (v === 2 ? 23 : 19) ? 'background:rgba(220,38,38,0.12);font-weight:700' : ''}">
-                <td style="padding:5px 8px;color:#dc2626">INICIO ${puntaje <= (v === 2 ? 23 : 19) ? '✓ (Obtenido)' : ''}</td>
-                <td style="padding:5px 8px;text-align:center">${v === 2 ? 'De 0 a 23 pts' : 'De 0 a 19 pts'}</td>
+              <tr style="${puntaje <= rIni.max ? 'background:rgba(220,38,38,0.12);font-weight:700' : ''}">
+                <td style="padding:5px 8px;color:#dc2626">INICIO ${puntaje <= rIni.max ? '✓ (Obtenido)' : ''}</td>
+                <td style="padding:5px 8px;text-align:center">De ${rIni.min} a ${rIni.max} pts</td>
                 <td style="padding:5px 8px">Requiere asistencia técnica prioritaria para el cumplimiento de condiciones.</td>
               </tr>
             </tbody>

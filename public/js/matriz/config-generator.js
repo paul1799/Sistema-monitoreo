@@ -13,6 +13,28 @@ import {
 import { PALETA_MATRIZ } from './estilos.js';
 import { LIMITES_NIVEL_FICHAS } from './limites.js';
 import { obtenerComponentesJec, generarItemsConColumnasJec } from './items-jec.js';
+import { getActiveJecSections } from '../jec-monitoreo.js';
+import { getActiveJec1erSections } from '../jec-1er-monitoreo.js';
+
+/**
+ * Regla de nivel de la hoja MODELO JEC según el momento exportado (reglas oficiales en domain/fichas/rules.js):
+ * - 1er momento: puntaje de rúbricas (máx. 111): Logrado 84–111, En proceso 57–83, Inicio 1–56
+ * - 2do momento: conteo de Sí (31 ítems): lograda 24–31, parcial 12–23, incipiente 0–11
+ * - 3er momento: conteo de Sí (26 ítems): lograda 21–26, parcial 14–20, incipiente 0–13
+ */
+export function getNivelConfigJec(momento) {
+  const etiquetasImpl = ['Implementación incipiente', 'Implementación parcial', 'Implementación lograda'];
+  if (momento === 1) return { modo: 'puntaje', umbralAlto: 84, umbralMedio: 57, etiquetas: ['Inicio', 'En proceso', 'Logrado'] };
+  if (momento === 3) return { modo: 'conteo', umbralAlto: 21, umbralMedio: 14, etiquetas: etiquetasImpl };
+  return { modo: 'conteo', umbralAlto: 24, umbralMedio: 12, etiquetas: etiquetasImpl };
+}
+
+/** Secciones oficiales (o editadas en Plantillas) del momento JEC indicado */
+export function obtenerSeccionesJecPorMomento(ft, momento) {
+  if (momento === 1) return getActiveJec1erSections(ft);
+  if (momento === 2 || momento === 3) return getActiveJecSections(ft, momento);
+  return null;
+}
 import { ITEMS_COORD_TUTORIA_JEC } from './items-tutoria.js';
 import { ITEMS_COORD_PEDAGOGICO } from './items-pedagogico.js';
 
@@ -33,12 +55,15 @@ export function isFichaMonitoreoDocente(ft, state = null) {
  * @param {Object} [state] - Estado global de la app
  * @returns {Object} Configuración para el generador Excel
  */
-export function getMatrizConfig(ft, state = null) {
+export function getMatrizConfig(ft, state = null, opciones = {}) {
   if (isFichaJec(ft, state)) {
-    const componentes = obtenerComponentesJec(ft);
+    const momento = [1, 2, 3].includes(Number(opciones?.momento)) ? Number(opciones.momento) : null;
+    const componentes = obtenerComponentesJec(ft, momento ? obtenerSeccionesJecPorMomento(ft, momento) : null);
     const { items } = generarItemsConColumnasJec(componentes);
     return {
       sheetName: 'MODELO JEC',
+      momento,
+      nivelJec: getNivelConfigJec(momento),
       tituloDocumento: 'MATRIZ DE SEGUIMIENTO 2026 — MODELO JEC',
       tipoFicha: 'A',
       esJecReal: true,

@@ -11,10 +11,11 @@ import {
   showToast,
   normalizeText,
   normalizeReiNumber,
+  classifyResponsableModalidad,
   downloadCsv,
   cleanForFirestore
-} from './core-utils.js?v=20261015_v1';
-import { bar, getResponsableForColegio } from './scoring.js';
+} from './core-utils.js?v=20261126_v2';
+import { bar, getResponsableForColegio, getPrimaryResponsablesForRed } from './scoring.js?v=20261126_v2';
 
 
 import { getDirectivosActivosForColegio } from '../directorio.js?v=20261015_v1';
@@ -1007,31 +1008,47 @@ function renderColegioFormPanel(state) {
   const colRespId = col.responsableId || '';
   const colRespName = (col.responsable || '').trim();
 
-  const redResps = [];
+  const primaryRedResps = colRei
+    ? getPrimaryResponsablesForRed(state.responsables || [], colRei, { col, includeSecondaryFallback: false })
+    : [];
+  const primaryIds = new Set(primaryRedResps.map(r => r.id));
+  const secondaryRedResps = [];
   const otherResps = [];
   (state.responsables || []).forEach(r => {
+    if (primaryIds.has(r.id)) return;
     const rRedList = (String(r.red || '').match(/\d+/g) || []).map(normalizeReiNumber);
-    if (colRei && rRedList.includes(colRei)) {
-      redResps.push(r);
+    const cl = classifyResponsableModalidad(r);
+    if ((colRei && rRedList.includes(colRei)) || cl.isSecondaryForEbr) {
+      secondaryRedResps.push(r);
     } else {
       otherResps.push(r);
     }
   });
 
+  const buildOpt = (r, extraTag = '') => {
+    const isSel = (colRespId && r.id === colRespId) || (!colRespId && colRespName && normalizeText(r.nombresApellidos) === normalizeText(colRespName));
+    return '<option value="' + esc(r.id) + '"' + (isSel ? ' selected' : '') + '>' + esc(r.nombresApellidos) + extraTag + '</option>';
+  };
+
   let respOptionsHtml = '<option value="">(Auto según RED única / Sin asignar)</option>';
-  if (redResps.length) {
-    respOptionsHtml += '<optgroup label="Especialistas de la RED ' + esc(colRei) + '">';
-    redResps.forEach(r => {
-      const isSel = (colRespId && r.id === colRespId) || (!colRespId && colRespName && normalizeText(r.nombresApellidos) === normalizeText(colRespName));
-      respOptionsHtml += '<option value="' + esc(r.id) + '"' + (isSel ? ' selected' : '') + '>' + esc(r.nombresApellidos) + ' (' + esc(r.cargo || r.especialista || 'Especialista') + ')' + '</option>';
+  if (primaryRedResps.length) {
+    respOptionsHtml += '<optgroup label="Responsables directos de la RED ' + esc(colRei) + ' (EBR)">';
+    primaryRedResps.forEach(r => {
+      respOptionsHtml += buildOpt(r, ' (' + esc(r.cargo || r.especialista || 'Especialista') + ')');
+    });
+    respOptionsHtml += '</optgroup>';
+  }
+  if (secondaryRedResps.length) {
+    respOptionsHtml += '<optgroup label="Secundarios (EBE / JEC)">';
+    secondaryRedResps.forEach(r => {
+      respOptionsHtml += buildOpt(r, ' (' + esc(r.modalidad || 'Secundario') + (r.red ? ' · ' + esc(r.red) : '') + ')');
     });
     respOptionsHtml += '</optgroup>';
   }
   if (otherResps.length) {
     respOptionsHtml += '<optgroup label="Otros Especialistas">';
     otherResps.forEach(r => {
-      const isSel = (colRespId && r.id === colRespId) || (!colRespId && colRespName && normalizeText(r.nombresApellidos) === normalizeText(colRespName));
-      respOptionsHtml += '<option value="' + esc(r.id) + '"' + (isSel ? ' selected' : '') + '>' + esc(r.nombresApellidos) + ' (RED ' + esc(r.red || '—') + ')' + '</option>';
+      respOptionsHtml += buildOpt(r, ' (RED ' + esc(r.red || '—') + ')');
     });
     respOptionsHtml += '</optgroup>';
   }
@@ -1716,14 +1733,11 @@ export function openModalRedistribucionColegios(state, dbNs, onSaved, initialRed
   const allColegios = (state && Array.isArray(state.colegios)) ? state.colegios : [];
   const allResponsables = (state && Array.isArray(state.responsables)) ? state.responsables : [];
 
-  // Mapear qué especialistas atienden cada RED
+  // Mapear especialistas primarios (EBR) asignados directamente a cada RED; EBE y JEC son secundarios
   const getEspecialistasForRed = (redNum) => {
     const target = normalizeReiNumber(redNum);
     if (!target) return [];
-    return allResponsables.filter(r => {
-      const nums = (String(r.red || '').match(/\d+/g) || []).map(normalizeReiNumber);
-      return nums.includes(target);
-    });
+    return getPrimaryResponsablesForRed(allResponsables, target, { includeSecondaryFallback: false });
   };
 
   // Conjunto de todas las REDs existentes

@@ -10,12 +10,16 @@ import {
   normalizeText,
   normalizeReiNumber,
   normalizeReiList,
+  normalizeResponsableModalidad,
+  classifyResponsableModalidad,
+  mergeAndDeduplicateResponsables,
   downloadCsv,
   cleanForFirestore
-} from './core-utils.js?v=20261015_v1';
+} from './core-utils.js?v=20261126_v2';
 
-import { ESPECIALISTA_JEC_OFICIAL } from '../calcEngine.js?v=20261013_v2';
-import { openModalRedistribucionColegios } from './colegios-tab.js?v=20261119_v5';
+import { ESPECIALISTA_JEC_OFICIAL } from '../calcEngine.js?v=20261126_v2';
+import { getPrimaryResponsablesForRed } from './scoring.js?v=20261126_v2';
+import { openModalRedistribucionColegios } from './colegios-tab.js?v=20261126_v2';
 
 export const RESP_FIELD_ALIASES = {
   red: ['red', 'redes', 'rei', 'reis', 'red(es)', 'red (es)', 'redes a cargo'],
@@ -54,21 +58,15 @@ export function sanitizeResponsableRecord(r, existing, now) {
     return String(v).trim();
   };
 
-  let modalidad = s(r.modalidad);
-  const mNorm = normalizeText(modalidad);
-  if (mNorm.includes('amb') || (mNorm.includes('ebr') && mNorm.includes('ebe'))) {
-    modalidad = 'EBR / EBE';
-  } else if (mNorm.includes('ebe')) {
-    modalidad = 'EBE';
-  } else if (mNorm.includes('ebr')) {
-    modalidad = 'EBR';
-  }
+  const modalidad = normalizeResponsableModalidad(r.modalidad, r);
 
   const colegios = Array.isArray(r.colegios)
     ? r.colegios.map(s).filter(Boolean)
     : (existing && Array.isArray(existing.colegios) ? existing.colegios.map(s).filter(Boolean) : []);
 
   const docData = {
+    uid: s(r.uid || (existing && existing.uid) || ''),
+    dni: s(r.dni || (existing && existing.dni) || ''),
     red: normalizeReiList(r.red) || s(r.red),
     distrito: s(r.distrito),
     especialista: s(r.especialista),
@@ -187,15 +185,8 @@ export async function parseResponsablesExcel(file) {
             else { row[field] = val; }
           });
 
-          // Normalizar modalidad
-          const mNorm = normalizeText(row.modalidad);
-          if (mNorm.includes('amb') || (mNorm.includes('ebr') && mNorm.includes('ebe'))) {
-            row.modalidad = 'EBR / EBE';
-          } else if (mNorm.includes('ebe')) {
-            row.modalidad = 'EBE';
-          } else if (mNorm.includes('ebr')) {
-            row.modalidad = 'EBR';
-          }
+          // Normalizar modalidad (incluye EBR, EBE, JEC y combinaciones)
+          row.modalidad = normalizeResponsableModalidad(row.modalidad, row);
 
           if (!row.nombresApellidos && !row.correo) {
             errors.push('Fila ' + (ri + 1) + ': falta Nombres y apellidos o Correo — omitida.');
@@ -213,12 +204,24 @@ export async function parseResponsablesExcel(file) {
 
 function modalidadBadge(m) {
   if (!m) return '<span class="badge st-none">—</span>';
-  const norm = m.toUpperCase();
+  const norm = String(m).toUpperCase();
+  if (norm === 'TODAS') {
+    return '<span class="badge badge-ambas">TODAS</span>';
+  }
+  if (norm.includes('JEC') && !norm.includes('EBR') && !norm.includes('EBE')) {
+    return '<span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #FDE68A" title="Modalidad secundaria JEC">JEC</span>';
+  }
+  if (norm.includes('EBR') && norm.includes('EBE') && norm.includes('JEC')) {
+    return '<span class="badge badge-ambas">EBR / EBE / JEC</span>';
+  }
+  if (norm.includes('EBR') && norm.includes('JEC')) {
+    return '<span class="badge badge-ambas">EBR / JEC</span>';
+  }
   if (norm.includes('EBR') && norm.includes('EBE')) {
     return '<span class="badge badge-ambas">EBR / EBE</span>';
   }
   if (norm.includes('EBE')) {
-    return '<span class="badge badge-ebe">EBE</span>';
+    return '<span class="badge badge-ebe" title="Modalidad secundaria EBE">EBE</span>';
   }
   if (norm.includes('EBR')) {
     return '<span class="badge badge-ebr">EBR</span>';
@@ -234,29 +237,33 @@ let respImportResults = null; // { total, success, failures, mainErrorCode }
 let respEditing = null; // null | 'new' | responsableId
 
 export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUser) {
-  // Asegurar que la Especialista Oficial de JEC esté visible en el directorio
-  const hasJecResp = (state.responsables || []).some(r => {
-    const n = (r.nombresApellidos || '').toLowerCase();
-    return n.includes('fanny liliana') || (n.includes('fanny') && n.includes('arias'));
-  });
-  if (!hasJecResp) {
-    const jecObj = {
-      id: 'resp_jec_fanny_arias',
-      nombresApellidos: ESPECIALISTA_JEC_OFICIAL.nombresApellidos,
-      cargo: ESPECIALISTA_JEC_OFICIAL.cargo,
-      especialista: ESPECIALISTA_JEC_OFICIAL.area,
-      modalidad: ESPECIALISTA_JEC_OFICIAL.modalidad,
-      red: ESPECIALISTA_JEC_OFICIAL.red,
-      distrito: 'UGEL 03',
-      entidad: ESPECIALISTA_JEC_OFICIAL.entidad || 'UGEL 03',
-      correo: ESPECIALISTA_JEC_OFICIAL.correo || 'farias@ugel03.gob.pe'
-    };
-    if (!state.responsables) state.responsables = [];
-    state.responsables.push(jecObj);
-    if (isAdmin && dbNs) {
-      dbNs.collection('responsables').doc('resp_jec_fanny_arias').set(cleanForFirestore({ ...jecObj, createdAt: Date.now() })).catch(() => { });
+  // Limpiar automáticamente cualquier documento sintético duplicado de Fanny si ya existe uno real
+  if (isAdmin && dbNs && Array.isArray(state._rawResponsables) && !window._cleanedDupFannyOnce) {
+    const fannyDocs = state._rawResponsables.filter(r => {
+      const c = normalizeText(r.correo || '');
+      const n = normalizeText(r.nombresApellidos || '');
+      return c === 'farias@ugel03.gob.pe' || (n.includes('fanny') && n.includes('arias'));
+    });
+    const hasSynthetic = fannyDocs.find(r => r.id === 'resp_jec_fanny_arias');
+    const realDoc = fannyDocs.find(r => r.id !== 'resp_jec_fanny_arias');
+    if (hasSynthetic && realDoc) {
+      window._cleanedDupFannyOnce = true;
+      const mergedFanny = mergeAndDeduplicateResponsables(fannyDocs, state.roles || [], null)[0];
+      if (mergedFanny) {
+        const cleanData = sanitizeResponsableRecord(mergedFanny, realDoc, Date.now());
+        dbNs.collection('responsables').doc(realDoc.id).set(cleanData, { merge: true })
+          .then(() => dbNs.collection('responsables').doc('resp_jec_fanny_arias').delete())
+          .catch(() => {});
+      }
     }
   }
+
+  // Consolidar y deduplicar responsables registrados con usuarios activos sin duplicarlos
+  state.responsables = mergeAndDeduplicateResponsables(
+    Array.isArray(state._rawResponsables) ? state._rawResponsables : (state.responsables || []),
+    Array.isArray(state.roles) ? state.roles : [],
+    ESPECIALISTA_JEC_OFICIAL
+  );
 
   const standardReis = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0'));
   const allReds = new Set(standardReis);
@@ -270,11 +277,18 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
   const redList = Array.from(allReds).sort((a, b) => Number(a) - Number(b));
 
   const totalResp = (state.responsables || []).length;
-  const ebrCount = (state.responsables || []).filter(r => (r.modalidad || '').toUpperCase() === 'EBR').length;
-  const ebeCount = (state.responsables || []).filter(r => (r.modalidad || '').toUpperCase() === 'EBE').length;
+  const ebrCount = (state.responsables || []).filter(r => classifyResponsableModalidad(r).isPrimaryEbr).length;
+  const ebeCount = (state.responsables || []).filter(r => {
+    const cl = classifyResponsableModalidad(r);
+    return cl.hasEbe && !cl.hasEbr;
+  }).length;
+  const jecCount = (state.responsables || []).filter(r => {
+    const cl = classifyResponsableModalidad(r);
+    return cl.hasJec && !cl.hasEbr;
+  }).length;
   const ambasCount = (state.responsables || []).filter(r => {
-    const m = (r.modalidad || '').toUpperCase();
-    return m === 'EBR / EBE' || (m.includes('EBR') && m.includes('EBE'));
+    const cl = classifyResponsableModalidad(r);
+    return cl.hasEbr && (cl.hasEbe || cl.hasJec);
   }).length;
 
   function buildResponsablesRowsHtml(filtered, respExpanded, isAdmin, state) {
@@ -296,18 +310,20 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
           return false;
         }).sort((a, b) => (a.ie || '').localeCompare(b.ie || '', 'es'));
 
+        const rCl = classifyResponsableModalidad(r);
         const rRedList = (String(r.red || '').match(/\d+/g) || []).map(normalizeReiNumber).filter(Boolean);
-        const isSharedRed = rRedList.some(redNum => {
-          const others = (state.responsables || []).filter(other => {
-            if (other.id === r.id) return false;
-            const oNums = (String(other.red || '').match(/\d+/g) || []).map(normalizeReiNumber);
-            return oNums.includes(redNum);
-          });
-          return others.length > 0;
+        const isSharedRed = rCl.isPrimaryEbr && rRedList.some(redNum => {
+          const peers = getPrimaryResponsablesForRed(state.responsables || [], redNum, { includeSecondaryFallback: false });
+          return peers.some(other => other.id !== r.id);
         });
 
         let colegiosCargoHtml = '';
-        if (myColegios.length) {
+        if (!rCl.isPrimaryEbr) {
+          const modDesc = rCl.hasJec && rCl.hasEbe ? 'EBE y JEC' : (rCl.hasJec ? 'JEC' : 'EBE / PRITE');
+          colegiosCargoHtml = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink-soft)">' +
+            '🏫 <strong>Modalidad secundaria (' + esc(modDesc) + '):</strong> Cobertura institucional transversal en su modalidad (en las REIs EBR el responsable directo es el especialista EBR).' +
+            '</div>';
+        } else if (myColegios.length) {
           colegiosCargoHtml = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)">' +
             '<div style="font-weight:700;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
             '<span>🏫 Colegios asignados a su cargo (' + myColegios.length + '):</span>' +
@@ -319,7 +335,7 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
             '</div>';
         } else if (isSharedRed) {
           colegiosCargoHtml = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
-            '<div><span class="badge" style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">⚠ RED compartida</span> <span style="font-size:12px;color:var(--ink-soft)">Este especialista aún no tiene colegios asignados individualmente.</span></div>' +
+            '<div><span class="badge" style="background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">⚠ RED compartida (EBR)</span> <span style="font-size:12px;color:var(--ink-soft)">Este especialista aún no tiene colegios asignados individualmente.</span></div>' +
             (isAdmin ? '<button type="button" class="btn small btnRedistRedResp" data-red="' + esc(rRedList[0] || '') + '" style="background:#10b981;color:#fff;font-size:11px;font-weight:700;padding:3px 10px">🔀 Asignar colegios de RED ' + esc(rRedList.join(', ')) + '</button>' : '') +
             '</div>';
         } else {
@@ -328,7 +344,7 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
             return cRei && rRedList.includes(cRei);
           }).length;
           colegiosCargoHtml = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink-soft)">' +
-            '🏫 Atiende automáticamente la totalidad de colegios de su RED (' + totalColegiosInRed + ' instituciones educativas).' +
+            '🏫 Responsable directo de las II.EE. de su RED (' + totalColegiosInRed + ' instituciones educativas).' +
             '</div>';
         }
 
@@ -366,16 +382,18 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
     let list = (state.responsables || []).slice();
     if (respFilters.modalidad) {
       if (respFilters.modalidad === 'EBR') {
-        list = list.filter(r => (r.modalidad || '').toUpperCase().includes('EBR'));
+        list = list.filter(r => classifyResponsableModalidad(r).hasEbr);
       } else if (respFilters.modalidad === 'EBE') {
-        list = list.filter(r => (r.modalidad || '').toUpperCase().includes('EBE'));
+        list = list.filter(r => classifyResponsableModalidad(r).hasEbe);
+      } else if (respFilters.modalidad === 'JEC') {
+        list = list.filter(r => classifyResponsableModalidad(r).hasJec);
       } else if (respFilters.modalidad === 'EBR / EBE') {
         list = list.filter(r => {
-          const m = (r.modalidad || '').toUpperCase();
-          return m === 'EBR / EBE' || (m.includes('EBR') && m.includes('EBE'));
+          const cl = classifyResponsableModalidad(r);
+          return cl.hasEbr && cl.hasEbe;
         });
       } else {
-        list = list.filter(r => r.modalidad === respFilters.modalidad);
+        list = list.filter(r => normalizeResponsableModalidad(r.modalidad, r) === respFilters.modalidad);
       }
     }
     if (respFilters.red) {
@@ -421,9 +439,10 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
     '<div class="cards">' +
     '<div class="card"><div class="num">' + totalResp + '</div><div class="lbl">Especialistas registrados</div></div>' +
     '<div class="card"><div class="num">' + redList.length + '</div><div class="lbl">REDs cubiertas</div></div>' +
-    '<div class="card"><div class="num">' + ebrCount + '</div><div class="lbl">Modalidad EBR</div></div>' +
-    '<div class="card"><div class="num">' + ebeCount + '</div><div class="lbl">Modalidad EBE</div></div>' +
-    '<div class="card"><div class="num">' + ambasCount + '</div><div class="lbl">Ambas (EBR / EBE)</div></div>' +
+    '<div class="card"><div class="num">' + ebrCount + '</div><div class="lbl">Directos EBR</div></div>' +
+    '<div class="card"><div class="num">' + ebeCount + '</div><div class="lbl">Secundarios EBE</div></div>' +
+    '<div class="card"><div class="num">' + jecCount + '</div><div class="lbl">Secundarios JEC</div></div>' +
+    '<div class="card"><div class="num">' + ambasCount + '</div><div class="lbl">Combinadas (EBR +)</div></div>' +
     '</div>' +
     (totalResp === 0 ? '<div class="empty"><h4>Aún no hay especialistas registrados</h4><p>' + (isAdmin ? 'Importa la lista de responsables en el panel de abajo o agrégalos manualmente.' : 'Pide a un administrador que importe la nómina de especialistas.') + '</p></div>' : '') +
     (isAdmin ? renderResponsablesAdminPanel(state) : '') +
@@ -434,8 +453,9 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
     '<label>Modalidad</label>' +
     '<select id="resp_fil_modalidad">' +
     '<option value="">Todas las modalidades</option>' +
-    '<option value="EBR"' + (respFilters.modalidad === 'EBR' ? ' selected' : '') + '>EBR</option>' +
-    '<option value="EBE"' + (respFilters.modalidad === 'EBE' ? ' selected' : '') + '>EBE</option>' +
+    '<option value="EBR"' + (respFilters.modalidad === 'EBR' ? ' selected' : '') + '>EBR (Directos REI)</option>' +
+    '<option value="EBE"' + (respFilters.modalidad === 'EBE' ? ' selected' : '') + '>EBE (Secundario)</option>' +
+    '<option value="JEC"' + (respFilters.modalidad === 'JEC' ? ' selected' : '') + '>JEC (Secundario)</option>' +
     '<option value="EBR / EBE"' + (respFilters.modalidad === 'EBR / EBE' ? ' selected' : '') + '>EBR / EBE (Ambas)</option>' +
     '</select>' +
     '</div>' +
@@ -696,7 +716,7 @@ function renderResponsableFormPanel(existing, state) {
   });
   const redOpts = Array.from(allReds).sort((a, b) => Number(a) - Number(b)).map(r => '<option value="' + esc(r) + '">').join('');
 
-  const modVal = existing ? (existing.modalidad || '') : 'EBR';
+  const modVal = existing ? (normalizeResponsableModalidad(existing.modalidad, existing) || 'EBR') : 'EBR';
 
   const existingRedNums = existing ? (String(existing.red || '').match(/\d+/g) || []).map(normalizeReiNumber) : [];
   const assignedColegiosIds = new Set(existing ? (existing.colegios || []) : []);
@@ -775,9 +795,13 @@ function renderResponsableFormPanel(existing, state) {
     '<div class="field">' +
     '<label>Modalidad</label>' +
     '<select id="resp_f_modalidad">' +
-    '<option value="EBR"' + (modVal === 'EBR' ? ' selected' : '') + '>EBR</option>' +
-    '<option value="EBE"' + (modVal === 'EBE' ? ' selected' : '') + '>EBE</option>' +
-    '<option value="EBR / EBE"' + (modVal === 'EBR / EBE' || (modVal.includes('EBR') && modVal.includes('EBE')) ? ' selected' : '') + '>EBR / EBE (Ambas)</option>' +
+    '<option value="EBR"' + (modVal === 'EBR' ? ' selected' : '') + '>EBR (Directo por REI)</option>' +
+    '<option value="EBE"' + (modVal === 'EBE' ? ' selected' : '') + '>EBE (Secundario · CEBE/PRITE)</option>' +
+    '<option value="JEC"' + (modVal === 'JEC' ? ' selected' : '') + '>JEC (Secundario · MSE JEC)</option>' +
+    '<option value="EBR / EBE"' + (modVal === 'EBR / EBE' ? ' selected' : '') + '>EBR / EBE (Ambas)</option>' +
+    '<option value="EBR / JEC"' + (modVal === 'EBR / JEC' ? ' selected' : '') + '>EBR / JEC</option>' +
+    '<option value="EBE / JEC"' + (modVal === 'EBE / JEC' ? ' selected' : '') + '>EBE / JEC</option>' +
+    '<option value="EBR / EBE / JEC"' + (modVal === 'EBR / EBE / JEC' ? ' selected' : '') + '>EBR / EBE / JEC</option>' +
     '</select>' +
     '</div>' +
     '<div class="field">' +
@@ -801,8 +825,18 @@ async function saveResponsableForm(state, dbNs, container, isAdmin, currentUser)
   const correo = (document.getElementById('resp_f_correo').value || '').trim();
   if (!nombres) { showToast('Ingresa los Nombres y apellidos del especialista.'); return; }
 
-  const id = (respEditing && respEditing !== 'new') ? respEditing : docIdForResponsable(correo, nombres);
-  const existing = (state.responsables || []).find(x => x.id === id);
+  const correoNorm = normalizeText(correo);
+  const nombresNorm = normalizeText(nombres);
+  const matchedExisting = (state.responsables || []).find(x =>
+    (respEditing && respEditing !== 'new' && x.id === respEditing) ||
+    (correoNorm && normalizeText(x.correo || '') === correoNorm) ||
+    (nombresNorm && normalizeText(x.nombresApellidos || '') === nombresNorm)
+  );
+  const isSyntheticEditing = matchedExisting && (matchedExisting._fromUserRole || String(matchedExisting.id || '').startsWith('usr_'));
+  const id = (matchedExisting && !isSyntheticEditing)
+    ? matchedExisting.id
+    : docIdForResponsable(correo, nombres);
+  const existing = matchedExisting || null;
 
   const raw = {
     red: normalizeReiList(document.getElementById('resp_f_red')?.value) || (document.getElementById('resp_f_red')?.value || '').trim(),
@@ -822,19 +856,65 @@ async function saveResponsableForm(state, dbNs, container, isAdmin, currentUser)
 
   raw.colegios = selectedColIds;
 
-  const data = sanitizeResponsableRecord(raw, existing, Date.now());
+  const now = Date.now();
+  const data = sanitizeResponsableRecord(raw, existing, now);
   try {
-    const now = Date.now();
     await dbNs.collection('responsables').doc(id).set(data);
 
-    // Actualizar state.responsables en memoria
-    const rIdx = (state.responsables || []).findIndex(x => x.id === id);
-    if (rIdx >= 0) {
-      state.responsables[rIdx] = { ...state.responsables[rIdx], ...data, id };
-    } else {
-      if (!state.responsables) state.responsables = [];
-      state.responsables.push({ ...data, id });
+    // Si existían IDs duplicados consolidados en este registro, limpiar los obsoletos en Firestore y memoria
+    const mergedDupIds = (existing && Array.isArray(existing._mergedIds))
+      ? existing._mergedIds.filter(dupId => dupId && dupId !== id && !String(dupId).startsWith('usr_'))
+      : [];
+    for (const dupId of mergedDupIds) {
+      await dbNs.collection('responsables').doc(dupId).delete().catch(() => {});
     }
+
+    // Sincronizar de vuelta hacia la cuenta de usuario en `roles` (AWAIT antes de re-consolidar para evitar revertir nombre/datos)
+    if (isAdmin && Array.isArray(state.roles)) {
+      const matchedRole = state.roles.find(u =>
+        (data.uid && u.id === data.uid) ||
+        (correoNorm && normalizeText(u.email || '') === correoNorm) ||
+        (nombresNorm && normalizeText(u.nombre || u.nombresApellidos || '') === nombresNorm)
+      );
+      if (matchedRole) {
+        const modArr = String(data.modalidad || '').split(/[\/,]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+        const reiArr = (String(data.red || '').match(/\d+/g) || []).map(normalizeReiNumber).filter(Boolean);
+        const rolePatch = {
+          nombre: nombres,
+          nombresApellidos: nombres,
+          celular: data.celular || '',
+          telefono: data.celular || '',
+          cargo: data.cargo || '',
+          especialista: data.especialista || '',
+          distrito: data.distrito || '',
+          modalidad: modArr.join(', ') || matchedRole.modalidad || '',
+          modalidades: modArr.length ? modArr : (matchedRole.modalidades || []),
+          ...(reiArr.length ? { reis: reiArr } : {}),
+          responsableId: id,
+          actualizadoPor: currentUser?.email || 'admin',
+          actualizadoEn: now
+        };
+        await dbNs.collection('roles').doc(matchedRole.id).set(rolePatch, { merge: true }).catch(() => {});
+        Object.assign(matchedRole, rolePatch);
+        try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
+      }
+    }
+
+    // Actualizar state._rawResponsables y recalcular state.responsables consolidado
+    if (Array.isArray(state._rawResponsables)) {
+      if (mergedDupIds.length) {
+        state._rawResponsables = state._rawResponsables.filter(x => !mergedDupIds.includes(x.id));
+      }
+      const rawIdx = state._rawResponsables.findIndex(x => x.id === id);
+      if (rawIdx >= 0) state._rawResponsables[rawIdx] = { ...state._rawResponsables[rawIdx], ...data, id };
+      else state._rawResponsables.push({ ...data, id });
+    }
+    state.responsables = mergeAndDeduplicateResponsables(
+      Array.isArray(state._rawResponsables) ? state._rawResponsables : (state.responsables || []).filter(x => x.id !== id && !mergedDupIds.includes(x.id)).concat([{ ...data, id }]),
+      Array.isArray(state.roles) ? state.roles : [],
+      ESPECIALISTA_JEC_OFICIAL
+    );
+    try { localStorage.setItem('agebre_cache_responsables', JSON.stringify(state.responsables)); } catch (_) {}
 
     // Sincronización automática con la data de Colegios
     if (hasColCheckboxes) {
@@ -1032,8 +1112,14 @@ async function commitResponsablesImport(state, dbNs, container, isAdmin, current
         const globalIdx = i + cIdx;
         const rowNum = r._rowNum || (globalIdx + 2);
         try {
-          const id = docIdForResponsable(r.correo, r.nombresApellidos);
-          const existing = (state.responsables || []).find(c => c.id === id);
+          const rCorNorm = normalizeText(r.correo || '');
+          const rNomNorm = normalizeText(r.nombresApellidos || '');
+          const matchedExisting = (state._rawResponsables || state.responsables || []).find(c =>
+            c && c.id && !String(c.id).startsWith('usr_') &&
+            ((rCorNorm && normalizeText(c.correo || '') === rCorNorm) || (rNomNorm && normalizeText(c.nombresApellidos || '') === rNomNorm))
+          );
+          const id = matchedExisting ? matchedExisting.id : docIdForResponsable(r.correo, r.nombresApellidos);
+          const existing = matchedExisting || (state.responsables || []).find(c => c.id === id);
           const docData = sanitizeResponsableRecord(r, existing, now);
           await dbNs.collection('responsables').doc(id).set(docData);
           respImportResults.success++;

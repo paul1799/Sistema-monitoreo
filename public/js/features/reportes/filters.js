@@ -2250,8 +2250,8 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
       const isPriteExport = ft && isFichaPriteGestion(ft);
       if (isEbrExport) {
         const vNum = Number(filtrosReporte.visita);
-        if (vNum !== 1 && vNum !== 2) {
-          showToast('Elige Visita 1 o Visita 2. Cada visita tiene indicadores distintos y se descarga por separado.');
+        if (vNum !== 1 && vNum !== 2 && vNum !== 3) {
+          showToast('Elige Visita 1, Visita 2 o Visita 3. Cada visita tiene indicadores distintos y se descarga por separado.');
           return;
         }
       } else if (isCebeExport || isPriteExport) {
@@ -2268,15 +2268,13 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
       try {
         if (isEbrExport) {
           const vNum = Number(filtrosReporte.visita);
-          const subsVisita = statsList.map(x => x.s || x).filter(s => {
-            const sV = Number(s.visita) || (Array.isArray(s.respuestas) && s.respuestas.some(r => String(r?.id || '').startsWith('ge2_')) ? 2 : 1);
-            return sV === vNum;
-          });
+          const subsVisita = statsList.map(x => x.s || x).filter(s => getMomentoVisitaEbr(s) === vNum);
           await exportarTableroEBRCompleto(subsVisita, vNum, state.colegios || [], state);
-          showToast(`✓ Tablero EBR generado: Visita ${vNum} (${vNum === 2 ? 'Segundo' : 'Primer'} momento)`);
+          const momTxt = vNum === 3 ? 'Tercer' : (vNum === 2 ? 'Segundo' : 'Primer');
+          showToast(`✓ Tablero EBR generado: Visita ${vNum} (${momTxt} momento)`);
         } else {
           let exportStatsList = statsList;
-          if (isAllMode && (!filtrosReporte.visita || (filtrosReporte.visita !== '1' && filtrosReporte.visita !== '2'))) {
+          if (isAllMode && (!filtrosReporte.visita || (filtrosReporte.visita !== '1' && filtrosReporte.visita !== '2' && filtrosReporte.visita !== '3'))) {
             exportStatsList = statsList.filter(x => !isFichaEbrGestionEscolar(x.s || x));
           }
 
@@ -2309,8 +2307,8 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
       const isPritePdf = ft && isFichaPriteGestion(ft);
       if (isEbrPdf) {
         const vNum = Number(filtrosReporte.visita);
-        if (vNum !== 1 && vNum !== 2) {
-          showToast('Elige Visita 1 o Visita 2. Cada visita tiene indicadores distintos y se descarga por separado.');
+        if (vNum !== 1 && vNum !== 2 && vNum !== 3) {
+          showToast('Elige Visita 1, Visita 2 o Visita 3. Cada visita tiene indicadores distintos y se descarga por separado.');
           return;
         }
       } else if (isCebePdf || isPritePdf) {

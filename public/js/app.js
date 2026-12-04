@@ -30,17 +30,17 @@ import {
   setConcursoSubTab,
   getDeletedFichaTypeIds,
   SEED_CONCURSOS_DEFAULTS,
-} from './ui.js?v=20261125_v2';
+} from './ui.js?v=20261126_v2';
 
 import { renderPortalView } from './portal.js?v=20261123_v10';
 import { renderDirectorioTab } from './directorio.js?v=20261123_v10';
 import { openUserProfileModal, openChangePasswordModal } from './ui/perfil-modal.js?v=20261123_v10';
 import { renderAlertasTab, getAlertCount } from './alertas.js?v=20261023_v3';
-import { ESPECIALISTA_JEC_OFICIAL } from './calcEngine.js?v=20261123_v10';
+import { ESPECIALISTA_JEC_OFICIAL } from './calcEngine.js?v=20261126_v2';
 import { safeSessionGet, safeSessionSet, safeSessionRemove } from './core/utils/storage.js?v=20261123_v10';
 import { PLANTILLAS_BASE_OFICIALES, ALIAS_A_PLANTILLA_BASE } from './catalogo-plantillas-base.js?v=20261124_v5';
 import { isFichaEbrGestionEscolar, isFichaCoordTutoriaJec } from './calc/detectors.js?v=20261103_v8';
-import { cleanForFirestore } from './ui/core-utils.js?v=20261103_v8';
+import { cleanForFirestore, mergeAndDeduplicateResponsables } from './ui/core-utils.js?v=20261126_v2';
 
 /* ============================= MANEJADORES GLOBALES DE ERROR ============================= */
 if (typeof window !== 'undefined') {
@@ -1149,28 +1149,17 @@ function startListeners() {
     }, err => handleSnapErr('colegios', err, true))
   );
 
+  function syncStateResponsables() {
+    const raw = Array.isArray(state._rawResponsables) ? state._rawResponsables : (state.responsables || []);
+    const rolesSrc = Array.isArray(state.roles) ? state.roles : [];
+    state.responsables = mergeAndDeduplicateResponsables(raw, rolesSrc, ESPECIALISTA_JEC_OFICIAL);
+    saveArrayCache('agebre_cache_responsables', state.responsables);
+  }
+
   activeUnsubscribers.push(
     dbNs.collection('responsables').onSnapshot(snap => {
-      state.responsables = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      const hasJecResp = state.responsables.some(r => {
-        const n = (r.nombresApellidos || '').toLowerCase();
-        return n.includes('fanny liliana') || (n.includes('fanny') && n.includes('arias'));
-      });
-      if (!hasJecResp) {
-        state.responsables.push({
-          id: 'resp_jec_fanny_arias',
-          nombresApellidos: ESPECIALISTA_JEC_OFICIAL.nombresApellidos,
-          cargo: ESPECIALISTA_JEC_OFICIAL.cargo,
-          especialista: ESPECIALISTA_JEC_OFICIAL.area,
-          modalidad: ESPECIALISTA_JEC_OFICIAL.modalidad,
-          red: ESPECIALISTA_JEC_OFICIAL.red,
-          distrito: 'UGEL 03',
-          entidad: ESPECIALISTA_JEC_OFICIAL.entidad || 'UGEL 03',
-          correo: ESPECIALISTA_JEC_OFICIAL.correo || 'farias@ugel03.gob.pe'
-        });
-      }
-      state.responsables.sort((a, b) => (a.nombresApellidos || a.especialista || '').localeCompare(b.nombresApellidos || b.especialista || ''));
-      saveArrayCache('agebre_cache_responsables', state.responsables);
+      state._rawResponsables = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      syncStateResponsables();
       if (state.activeTab !== 'registrar') {
         renderDebounced();
       }
@@ -1329,7 +1318,10 @@ function ensureAdminRoleListeners() {
       state.roles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       state.roles.sort((a, b) => (a.email || '').localeCompare(b.email || ''));
       try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
-      if (state.activeTab === 'usuarios') {
+      const rawResp = Array.isArray(state._rawResponsables) ? state._rawResponsables : (state.responsables || []);
+      state.responsables = mergeAndDeduplicateResponsables(rawResp, state.roles, ESPECIALISTA_JEC_OFICIAL);
+      saveArrayCache('agebre_cache_responsables', state.responsables);
+      if (state.activeTab === 'usuarios' || state.activeTab === 'responsables') {
         renderDebounced();
       }
     }, err => handleSnapErr('roles', err, false))

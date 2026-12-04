@@ -4,7 +4,7 @@
    ========================================================================= */
 
 import { getMatrizConfig } from './config-generator.js';
-import { isFichaJec } from '../calc/detectors.js';
+import { isFichaJec, getSubmissionVisitaNum } from '../calc/detectors.js';
 import { _construirHojaMatrizJec } from './hoja-jec.js';
 import { _construirHojaMatriz } from './hoja-generica.js';
 import { _construirHojaMonitoreoDocente } from './hoja-docente.js';
@@ -57,6 +57,7 @@ export async function exportarMatrizSeguimiento({
   let jecItemsList = null;
 
   // ─── 1. Generar cada hoja de datos según la ficha correspondiente ───
+  const NOMBRE_MOMENTO_JEC = { 1: '1ER MOMENTO', 2: '2DO MOMENTO', 3: '3ER MOMENTO' };
   for (const [typeId, itemsList] of groupsMap.entries()) {
     let currentFt = ft;
     if (getFichaType) {
@@ -68,20 +69,47 @@ export async function exportarMatrizSeguimiento({
       currentFt = { id: typeId, nombre: itemsList[0].s.fichaTypeNombre || 'Monitoreo' };
     }
 
-    const config = getMatrizConfig(currentFt, state);
-    const sheetName = config.sheetName || 'MONITOREO';
-    exportedSheetNames.push(sheetName);
-
-    const ws = workbook.addWorksheet(sheetName, {
-      views: [{ state: 'frozen', xSplit: 0, ySplit: 3, zoomScale: 70 }]
-    });
-
-    if (sheetName === 'MODELO JEC' || isFichaJec(currentFt)) {
-      _construirHojaMatrizJec(ws, config, itemsList, state);
-      hasJecSheet = true;
-      jecItemsList = itemsList;
+    // Ficha JEC: cada momento (1er, 2do, 3er) tiene indicadores distintos, así que se
+    // exporta con sus propias columnas y en una hoja por momento si vienen mezclados.
+    const esJec = isFichaJec(currentFt, state);
+    const subGrupos = [];
+    if (esJec) {
+      const porMomento = new Map();
+      itemsList.forEach(item => {
+        const m = Number(getSubmissionVisitaNum(item.s, currentFt)) || 2;
+        if (!porMomento.has(m)) porMomento.set(m, []);
+        porMomento.get(m).push(item);
+      });
+      [...porMomento.keys()].sort((a, b) => a - b).forEach(m => subGrupos.push({ momento: m, items: porMomento.get(m) }));
     } else {
-      _construirHojaMatriz(ws, config, itemsList, state);
+      subGrupos.push({ momento: null, items: itemsList });
+    }
+
+    for (const grupo of subGrupos) {
+      const config = getMatrizConfig(currentFt, state, { momento: grupo.momento });
+      let sheetName = config.sheetName || 'MONITOREO';
+      if (esJec && subGrupos.length > 1) {
+        sheetName = `${sheetName} ${NOMBRE_MOMENTO_JEC[grupo.momento] || ''}`.trim();
+      }
+      if (exportedSheetNames.includes(sheetName)) {
+        sheetName = `${sheetName.slice(0, 27)} (${exportedSheetNames.length + 1})`;
+      }
+      exportedSheetNames.push(sheetName);
+
+      const ws = workbook.addWorksheet(sheetName, {
+        views: [{ state: 'frozen', xSplit: 0, ySplit: 3, zoomScale: 70 }]
+      });
+
+      if (config.sheetName === 'MODELO JEC' || esJec) {
+        _construirHojaMatrizJec(ws, config, grupo.items, state);
+        hasJecSheet = true;
+        // La hoja "MONITOREO DOCENTE JEC" solo aplica al 2do y 3er momento (el 1er no registra docentes)
+        if (grupo.momento !== 1) {
+          jecItemsList = (jecItemsList || []).concat(grupo.items);
+        }
+      } else {
+        _construirHojaMatriz(ws, config, grupo.items, state);
+      }
     }
   }
 

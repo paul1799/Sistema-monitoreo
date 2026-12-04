@@ -1,8 +1,15 @@
-﻿/* =========================================================================
+/* =========================================================================
    ui/scoring.js — Reglas de puntuación, agregación y visualización de indicadores
    ========================================================================= */
 
-import { esc, showToast, normalizeText, normalizeReiNumber, isEbeOrPriteResponsable } from './core-utils.js';
+import {
+  esc,
+  showToast,
+  normalizeText,
+  normalizeReiNumber,
+  isEbeOrPriteResponsable,
+  classifyResponsableModalidad
+} from './core-utils.js?v=20261126_v2';
 import { getAppState, getSessionUser } from './state.js';
 import {
   calcScore,
@@ -26,7 +33,7 @@ import {
   getReglaNivelEbrGestion,
   getNivelEbrGestion,
   getMomentoVisitaEbr
-} from '../calcEngine.js?v=20261123_v7';
+} from '../calcEngine.js?v=20261126_v2';
 import * as RepDatos from '../reportes-datos.js?v=20261120_v11';
 import { getEbrSeccionesForVisita } from '../ebr-gestion.js';
 import { isFichaJec, JEC_SECCIONES, getActiveJecSections } from '../jec-monitoreo.js';
@@ -261,7 +268,16 @@ export function getSubmissionResponsable(s, state = null, currentUser = null) {
           return (rMatch.nombresApellidos || rMatch.especialista).trim();
         }
       }
-      // Chequear si algún especialista tiene asignado este colegio en su rol (roles / currentUserRoleDoc)
+      // Chequear si algún especialista tiene asignado este colegio en su rol (priorizando EBR sobre secundarios EBE/JEC)
+      const isColEbe = Boolean(
+        String(col.modalidad || '').toUpperCase().includes('EBE') ||
+        String(col.modalidad || '').toUpperCase().includes('CEBE') ||
+        String(col.modalidad || '').toUpperCase().includes('PRITE') ||
+        String(col.ie || '').toUpperCase().includes('CEBE') ||
+        String(col.ie || '').toUpperCase().includes('PRITE')
+      );
+      const isSubEbe = isColEbe || (s.fichaTypeId === 'ft_gestion_cebe' || s.fichaTypeId === 'ft_prite_gestion');
+
       const candRoles = [];
       if (appState?.currentUserRoleDoc) candRoles.push(appState.currentUserRoleDoc);
       if (Array.isArray(appState?.roles)) candRoles.push(...appState.roles);
@@ -269,47 +285,52 @@ export function getSubmissionResponsable(s, state = null, currentUser = null) {
       const colLocStr = String(col.codigoLocal || col.codLocal || '');
       const colModStr = String(col.codigoModular || col.codModular || '');
       const colIeNorm = normalizeText(col.ie || col.nombre || '');
-      for (const r of candRoles) {
-        if (r && r.role !== 'admin' && r.userType !== 'coordinador' && Array.isArray(r.colegios) && r.colegios.length > 0 && !r.colegios.includes('TODAS')) {
-          const m = r.colegios.some(k => {
-            const s = String(k);
-            return s && (s === colIdStr || s === colLocStr || s === colModStr || normalizeText(s) === colIeNorm);
-          });
-          if (m) {
-            const nm = (r.nombre || r.nombresApellidos || r.displayName || '').trim();
-            if (nm && !nm.includes('@')) return nm;
-          }
-        }
+
+      const matchesRoleCol = (r) => {
+        if (!r || r.role === 'admin' || r.userType === 'coordinador' || !Array.isArray(r.colegios) || !r.colegios.length || r.colegios.includes('TODAS')) return false;
+        return r.colegios.some(k => {
+          const ks = String(k);
+          return ks && (ks === colIdStr || ks === colLocStr || ks === colModStr || normalizeText(ks) === colIeNorm);
+        });
+      };
+
+      const roleColMatches = candRoles.filter(matchesRoleCol);
+      const sortedRoleColMatches = roleColMatches.slice().sort((a, b) => {
+        const ca = classifyResponsableModalidad(a);
+        const cb = classifyResponsableModalidad(b);
+        const scoreA = isSubEbe ? (ca.hasEbe ? 2 : (ca.isPrimaryEbr ? 1 : 0)) : (ca.isPrimaryEbr ? 2 : 0);
+        const scoreB = isSubEbe ? (cb.hasEbe ? 2 : (cb.isPrimaryEbr ? 1 : 0)) : (cb.isPrimaryEbr ? 2 : 0);
+        return scoreB - scoreA;
+      });
+      const primaryRoleColMatch = sortedRoleColMatches.find(r => {
+        const cl = classifyResponsableModalidad(r);
+        return isSubEbe ? (cl.hasEbe || cl.isPrimaryEbr) : cl.isPrimaryEbr;
+      });
+      if (primaryRoleColMatch) {
+        const nm = (primaryRoleColMatch.nombre || primaryRoleColMatch.nombresApellidos || primaryRoleColMatch.displayName || '').trim();
+        if (nm && !nm.includes('@')) return nm;
       }
 
       if (Array.isArray(appState.responsables)) {
-        const rMatchCol = appState.responsables.find(r => Array.isArray(r.colegios) && r.colegios.some(k => {
-          const s = String(k);
-          return s && (s === colIdStr || s === colLocStr || s === colModStr || normalizeText(s) === colIeNorm);
+        const respColMatches = appState.responsables.filter(r => Array.isArray(r.colegios) && r.colegios.some(k => {
+          const ks = String(k);
+          return ks && (ks === colIdStr || ks === colLocStr || ks === colModStr || normalizeText(ks) === colIeNorm);
         }));
-        if (rMatchCol && (rMatchCol.nombresApellidos || rMatchCol.especialista)) {
-          return (rMatchCol.nombresApellidos || rMatchCol.especialista).trim();
+        const primaryRespCol = respColMatches.find(r => {
+          const cl = classifyResponsableModalidad(r);
+          return isSubEbe ? cl.hasEbe : cl.isPrimaryEbr;
+        });
+        if (primaryRespCol && (primaryRespCol.nombresApellidos || primaryRespCol.especialista)) {
+          return (primaryRespCol.nombresApellidos || primaryRespCol.especialista).trim();
         }
       }
     }
   }
 
-  // 4. Especialista asignado a la RED / REI (para las demás fichas)
+  // 4. Especialista asignado a la RED / REI (priorizando responsables EBR sobre secundarios EBE/JEC)
   const red = s ? (s.red || (s.ie && s.ie.red) || s.rei) : '';
   if (red && red !== 'No aplica' && appState && Array.isArray(appState.responsables)) {
-    const redNorm = normalizeText(red);
-    const redNum = normalizeReiNumber(red);
-
-    const redResps = appState.responsables.filter(r => {
-      if (!r.red) return false;
-      if (redNum) {
-        const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-        if (rNums.includes(redNum)) return true;
-      }
-      const rRedNorm = normalizeText(r.red);
-      return rRedNorm.includes(redNorm) || redNorm.includes(rRedNorm);
-    });
-
+    const redResps = getPrimaryResponsablesForRed(appState.responsables, red, { includeSecondaryFallback: true });
     if (redResps.length === 1) {
       const cand = (redResps[0].nombresApellidos || redResps[0].especialista || '').trim();
       if (cand && !/^\d+$/.test(cand) && !cand.includes('@')) {
@@ -326,18 +347,7 @@ export function getSubmissionResponsable(s, state = null, currentUser = null) {
       (s.institucion && normalizeText(c.ie || c.nombre || '') === normalizeText(s.institucion))
     );
     if (col && (col.red || col.rei)) {
-      const colRed = col.red || col.rei;
-      const colRedNorm = normalizeText(colRed);
-      const colNum = normalizeReiNumber(colRed);
-      const redResps = appState.responsables.filter(r => {
-        if (!r.red) return false;
-        if (colNum) {
-          const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-          if (rNums.includes(colNum)) return true;
-        }
-        const rRedNorm = normalizeText(r.red);
-        return rRedNorm.includes(colRedNorm) || colRedNorm.includes(rRedNorm);
-      });
+      const redResps = getPrimaryResponsablesForRed(appState.responsables, col.red || col.rei, { col, includeSecondaryFallback: true });
       if (redResps.length === 1) {
         const cand = (redResps[0].nombresApellidos || redResps[0].especialista || '').trim();
         if (cand && !/^\d+$/.test(cand) && !cand.includes('@')) {
@@ -377,20 +387,78 @@ export function getSubmissionResponsable(s, state = null, currentUser = null) {
 }
 
 /**
+ * Filtra los especialistas que atienden directamente una RED/REI según modalidad.
+ * En II.EE. EBR, los especialistas de modalidad EBR (o EBR/EBE) son los responsables directos;
+ * los especialistas exclusivamente EBE o JEC son secundarios y no compiten por la REI EBR.
+ */
+export function getPrimaryResponsablesForRed(responsables = [], redVal = '', opts = {}) {
+  const { col = null, ft = null, includeSecondaryFallback = false } = opts || {};
+  const list = Array.isArray(responsables) ? responsables : [];
+  const colNum = normalizeReiNumber(redVal);
+  const colRedNorm = normalizeText(redVal);
+  if (!colNum && !colRedNorm) return [];
+
+  const matched = list.filter(r => {
+    if (!r || !r.red) return false;
+    const rRedUp = String(r.red).toUpperCase().trim();
+    if (rRedUp === 'TODAS' || rRedUp.includes('MSE JEC')) return false;
+    if (colNum) {
+      const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
+      if (rNums.includes(colNum)) return true;
+    }
+    const rRedNorm = normalizeText(r.red);
+    return colRedNorm && rRedNorm && (rRedNorm.includes(colRedNorm) || colRedNorm.includes(rRedNorm));
+  });
+
+  if (matched.length === 0) return [];
+
+  const colModUp = String(col?.modalidad || '').toUpperCase();
+  const colNameUp = String(col?.ie || col?.nombre || '').toUpperCase();
+  const isTargetEbe = Boolean(
+    (ft && (isFichaCebeGestion(ft) || isFichaPriteGestion(ft))) ||
+    colModUp.includes('EBE') || colModUp.includes('CEBE') || colModUp.includes('PRITE') ||
+    colNameUp.includes('CEBE') || colNameUp.includes('PRITE')
+  );
+
+  if (isTargetEbe) {
+    const ebePrimary = matched.filter(r => classifyResponsableModalidad(r).hasEbe);
+    if (ebePrimary.length > 0) return ebePrimary;
+    return includeSecondaryFallback ? matched : [];
+  }
+
+  // En ámbito EBR/general, los especialistas asignados con modalidad EBR son primarios;
+  // los especialistas exclusivamente EBE o JEC son secundarios.
+  const ebrPrimary = matched.filter(r => classifyResponsableModalidad(r).isPrimaryEbr);
+  if (ebrPrimary.length > 0) return ebrPrimary;
+  return includeSecondaryFallback ? matched : [];
+}
+
+/**
  * Obtiene el especialista responsable asignado a una institución educativa
  * según su asignación directa (responsable/responsableId) o según su RED/REI oficial.
- * Soporta de manera transparente REDs compartidas por varios especialistas.
+ * Prioriza a los especialistas EBR de la REI como responsables directos (EBE y JEC son secundarios).
  */
 export function getResponsableForColegio(col, ft, state = null) {
   if (!col) return '—';
   const appState = state || getAppState() || (typeof window !== 'undefined' ? window.state : null) || {};
 
-  // 1. Caso JEC oficial (siempre Fanny Liliana Arias Quiróz para fichas del Modelo JEC)
+  // 1. Caso JEC oficial (siempre Especialista de JEC para fichas exclusivas del Modelo JEC)
   if (ft && isFichaEspecialistaJec(ft)) {
-    return ESPECIALISTA_JEC_OFICIAL.nombresApellidos;
+    const jecResp = Array.isArray(appState.responsables)
+      ? appState.responsables.find(r => classifyResponsableModalidad(r).hasJec && !classifyResponsableModalidad(r).isPrimaryEbr)
+      : null;
+    return (jecResp && jecResp.nombresApellidos) ? jecResp.nombresApellidos.trim() : ESPECIALISTA_JEC_OFICIAL.nombresApellidos;
   }
 
-  // 2. PRIORIDAD MÁXIMA: Asignación explícita al colegio (por responsableId o nombre de responsable)
+  const colModUp = String(col.modalidad || '').toUpperCase();
+  const colNameUp = String(col.ie || col.nombre || '').toUpperCase();
+  const isEbeCol = Boolean(
+    (ft && (isFichaCebeGestion(ft) || isFichaPriteGestion(ft))) ||
+    colModUp.includes('EBE') || colModUp.includes('CEBE') || colModUp.includes('PRITE') ||
+    colNameUp.includes('CEBE') || colNameUp.includes('PRITE')
+  );
+
+  // 2. PRIORIDAD MÁXIMA: Asignación explícita directa al colegio (responsableId o nombre en el padrón de colegios)
   if (col.responsableId && appState && Array.isArray(appState.responsables)) {
     const matched = appState.responsables.find(r => r.id === col.responsableId);
     if (matched && (matched.nombresApellidos || matched.especialista)) {
@@ -404,7 +472,24 @@ export function getResponsableForColegio(col, ft, state = null) {
     }
   }
 
-  // 3. PRIORIDAD 2: Si algún especialista tiene este colegio en su lista `colegios` (en roles o currentUserRoleDoc)
+  // 3. Caso CEBE y PRITE (si no tuvo asignación explícita anterior, priorizar especialistas EBE)
+  if (isEbeCol && appState && Array.isArray(appState.responsables)) {
+    const colRei = normalizeText(col.rei || col.red || '');
+    const ebeList = appState.responsables.filter(r => isEbeOrPriteResponsable(r));
+    if (ebeList.length > 0) {
+      const matchByRed = colRei ? ebeList.find(r => {
+        const rRedNorm = normalizeText(r.red || '');
+        return rRedNorm && (rRedNorm.includes(colRei) || colRei.includes(rRedNorm));
+      }) : null;
+      const chosen = matchByRed || (ebeList.length === 1 ? ebeList[0] : null);
+      if (chosen) {
+        const n = (chosen.nombresApellidos || chosen.especialista || '').trim();
+        if (n) return n;
+      }
+    }
+  }
+
+  // 4. Búsqueda directa por lista `colegios` asignada al especialista (priorizando EBR primario sobre secundarios EBE/JEC)
   const candRolesCol = [];
   if (appState?.currentUserRoleDoc) candRolesCol.push(appState.currentUserRoleDoc);
   if (Array.isArray(appState?.roles)) candRolesCol.push(...appState.roles);
@@ -412,75 +497,50 @@ export function getResponsableForColegio(col, ft, state = null) {
   const colLocStrCol = String(col.codigoLocal || col.codLocal || '');
   const colModStrCol = String(col.codigoModular || col.codModular || '');
   const colIeNormCol = normalizeText(col.ie || col.nombre || '');
-  for (const r of candRolesCol) {
-    if (r && r.role !== 'admin' && r.userType !== 'coordinador' && Array.isArray(r.colegios) && r.colegios.length > 0 && !r.colegios.includes('TODAS')) {
-      const m = r.colegios.some(k => {
-        const s = String(k);
-        return s && (s === colIdStrCol || s === colLocStrCol || s === colModStrCol || normalizeText(s) === colIeNormCol);
-      });
-      if (m) {
-        const nm = (r.nombre || r.nombresApellidos || r.displayName || '').trim();
-        if (nm && !nm.includes('@')) return nm;
-      }
-    }
-  }
+
+  const matchInColegiosArr = (r) => Array.isArray(r?.colegios) && r.colegios.length > 0 && !r.colegios.includes('TODAS') && r.colegios.some(k => {
+    const s = String(k);
+    return s && (s === colIdStrCol || s === colLocStrCol || s === colModStrCol || normalizeText(s) === colIeNormCol);
+  });
 
   if (appState && Array.isArray(appState.responsables)) {
-    const matchedByCol = appState.responsables.find(r => Array.isArray(r.colegios) && r.colegios.some(k => {
-      const s = String(k);
-      return s && (s === colIdStrCol || s === colLocStrCol || s === colModStrCol || normalizeText(s) === colIeNormCol);
-    }));
-    if (matchedByCol && (matchedByCol.nombresApellidos || matchedByCol.especialista)) {
-      return (matchedByCol.nombresApellidos || matchedByCol.especialista).trim();
+    const respColMatches = appState.responsables.filter(matchInColegiosArr);
+    const primaryResp = respColMatches.find(r => isEbeCol ? classifyResponsableModalidad(r).hasEbe : classifyResponsableModalidad(r).isPrimaryEbr);
+    if (primaryResp && (primaryResp.nombresApellidos || primaryResp.especialista)) {
+      return (primaryResp.nombresApellidos || primaryResp.especialista).trim();
     }
   }
 
-  // 4. Caso CEBE y PRITE (si no tuvo asignación explícita anterior)
-  if (ft && (isFichaCebeGestion(ft) || isFichaPriteGestion(ft))) {
-    if (appState && Array.isArray(appState.responsables)) {
-      const colRei = normalizeText(col.rei || col.red || '');
-      const ebeList = appState.responsables.filter(r => isEbeOrPriteResponsable(r));
-      if (ebeList.length > 0) {
-        const matchByRed = colRei ? ebeList.find(r => {
-          const rRedNorm = normalizeText(r.red || '');
-          return rRedNorm && (rRedNorm.includes(colRei) || colRei.includes(rRedNorm));
-        }) : null;
-        const chosen = matchByRed || (ebeList.length === 1 ? ebeList[0] : null);
-        if (chosen) {
-          const n = (chosen.nombresApellidos || chosen.especialista || '').trim();
-          if (n) return n;
-        }
-      }
-    }
+  const roleColMatches = candRolesCol.filter(r => r && r.role !== 'admin' && r.userType !== 'coordinador' && matchInColegiosArr(r));
+  const primaryRoleMatch = roleColMatches.find(r => isEbeCol ? classifyResponsableModalidad(r).hasEbe : classifyResponsableModalidad(r).isPrimaryEbr);
+  if (primaryRoleMatch) {
+    const nm = (primaryRoleMatch.nombre || primaryRoleMatch.nombresApellidos || primaryRoleMatch.displayName || '').trim();
+    if (nm && !nm.includes('@')) return nm;
   }
 
-  // 5. Búsqueda por REI / RED en appState.responsables (EBR y general)
+  // 5. Búsqueda por REI / RED en appState.responsables (especialistas EBR de la REI son responsables directos; EBE/JEC son secundarios)
   const colRed = col.rei || col.red || '';
   if (colRed && appState && Array.isArray(appState.responsables)) {
-    const colNum = normalizeReiNumber(colRed);
-    const colRedNorm = normalizeText(colRed);
-
-    // Encontrar TODOS los especialistas asignados a esta RED
-    const matchedResps = appState.responsables.filter(r => {
-      if (!r.red) return false;
-      if (colNum) {
-        const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-        if (rNums.includes(colNum)) return true;
-      }
-      const rRedNorm = normalizeText(r.red);
-      return rRedNorm.includes(colRedNorm) || colRedNorm.includes(rRedNorm);
-    });
+    const matchedResps = getPrimaryResponsablesForRed(appState.responsables, colRed, { col, ft, includeSecondaryFallback: false });
 
     if (matchedResps.length === 1) {
-      // Solo 1 especialista para esta RED -> Asignación directa automática
+      // Solo 1 especialista primario EBR para esta RED -> Asignación directa automática
       const cand = (matchedResps[0].nombresApellidos || matchedResps[0].especialista || '').trim();
       if (cand && !/^\d+$/.test(cand) && !cand.includes('@')) {
         return cand;
       }
     } else if (matchedResps.length > 1) {
-      // RED COMPARTIDA: Hay 2 o más especialistas cubriendo esta RED.
-      // Como no se ha asignado individualmente a este colegio, se reporta claramente como compartida
+      // RED COMPARTIDA entre 2+ especialistas primarios EBR
       return 'Por asignar (RED compartida)';
+    }
+
+    // Respaldo secundario (solo si no existe ningún especialista EBR asignado a esa REI)
+    const secondaryResps = getPrimaryResponsablesForRed(appState.responsables, colRed, { col, ft, includeSecondaryFallback: true });
+    if (secondaryResps.length === 1) {
+      const cand = (secondaryResps[0].nombresApellidos || secondaryResps[0].especialista || '').trim();
+      if (cand && !/^\d+$/.test(cand) && !cand.includes('@')) {
+        return cand;
+      }
     }
   }
 

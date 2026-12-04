@@ -15,13 +15,14 @@ import {
   getFichaColor,
   getFichaModalidad,
   isFichaActiva
-} from '../../core/utils/index.js';
+} from '../../core/utils/index.js?v=20261126_v2';
 import {
   RESPONSE_OPTIONS,
   RESPONSE_LABELS,
   DESCRIPTORES_NIVEL_1_4,
-  getResponsableForColegio
-} from '../../ui/scoring.js';
+  getResponsableForColegio,
+  getPrimaryResponsablesForRed
+} from '../../ui/scoring.js?v=20261126_v2';
 import {
   isFichaJec,
   isFichaCoordTutoriaJec,
@@ -34,7 +35,7 @@ import {
   buildResponseValMap,
   resolveItemValue,
   getSubmissionVisitaNum
-} from '../../calcEngine.js?v=20261103_v8';
+} from '../../calcEngine.js?v=20261126_v2';
 import { getScopedColegios, getUserAssignedModalidades, getScopedSubmissions, isFichaTypeInUserScope } from '../../core/user-scope.js';
 import {
   renderJecForm,
@@ -1537,17 +1538,7 @@ export function renderDynamicForm({
       }
 
       if (!matchedResp && (c.rei || c.red)) {
-        const cReiNum = normalizeReiNumber(c.rei || c.red);
-        const cReiNorm = normalizeText(c.rei || c.red);
-        const redMatches = state.responsables.filter(r => {
-          if (!r.red) return false;
-          if (cReiNum) {
-            const rNums = (String(r.red).match(/\d+/g) || []).map(n => normalizeReiNumber(n));
-            if (rNums.includes(cReiNum)) return true;
-          }
-          const rRedNorm = normalizeText(r.red);
-          return rRedNorm.includes(cReiNorm) || cReiNorm.includes(rRedNorm);
-        });
+        const redMatches = getPrimaryResponsablesForRed(state.responsables, c.rei || c.red, { col: c, ft, includeSecondaryFallback: true });
         if (redMatches.length === 1) {
           matchedResp = redMatches[0];
         }

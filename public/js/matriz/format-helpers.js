@@ -450,7 +450,7 @@ export function _obtenerRespuestaItem(s, it) {
   // 1. Si s.respuestas es un Array de respuestas
   if (Array.isArray(resp)) {
     // 1.1 Coincidencia exacta por r.id con cualquiera de los candidatos
-    const matchById = resp.find(r => r && candidateIds.includes(r.id));
+    const matchById = resp.find(r => r && (candidateIds.includes(r.id) || (r.canonicalId && candidateIds.includes(r.canonicalId))));
     if (matchById) {
       return _extraerValor(matchById.valor ?? matchById.value);
     }

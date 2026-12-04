@@ -88,8 +88,8 @@ import {
   syncCommonJecFields,
   renderUnifiedJecForm,
   renderDynamicForm
-} from './form-render.js?v=20261125_v2';
-import { onSubmitRegistro } from './save.js';
+} from './form-render.js?v=20261126_v2';
+import { onSubmitRegistro } from './save.js?v=20261126_v2';
 import {
   fileToBase64,
   applyExtractedData,

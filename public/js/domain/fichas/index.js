@@ -5,7 +5,7 @@
  */
 
 export * from './scales.js';
-export * from './rules.js';
+export * from './rules.js?v=20261126_v2';
 export * from './detector.js';
 export * from './evaluador.js';
 export * from './engine-helpers.js';
