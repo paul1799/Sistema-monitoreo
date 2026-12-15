@@ -7,5 +7,5 @@ export * from './text.js';
 export * from './dates.js';
 export * from './dom.js';
 export * from './clean.js';
-export * from './format.js?v=20261126_v2';
+export * from './format.js?v=20261215_v2';
 

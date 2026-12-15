@@ -25,7 +25,8 @@ export async function exportarMatrizSeguimiento({
   isAllMode = false,
   ft = null,
   state = null,
-  getFichaType = null
+  getFichaType = null,
+  fileName: fileNameOverride = null
 }) {
   if (typeof ExcelJS === 'undefined') {
     throw new Error('La librería ExcelJS no está cargada en el navegador.');
@@ -160,7 +161,7 @@ export async function exportarMatrizSeguimiento({
   } else {
     fichaSlug = 'VARIAS_FICHAS';
   }
-  const fileName = `MATRIZ_DE_SEGUIMIENTO_2026_${fichaSlug}_${hoyStr}.xlsx`;
+  const fileName = fileNameOverride || `MATRIZ_DE_SEGUIMIENTO_2026_${fichaSlug}_${hoyStr}.xlsx`;
 
   // ─── 5. Descargar archivo en el navegador ───
   const buffer = await workbook.xlsx.writeBuffer();

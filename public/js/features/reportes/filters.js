@@ -83,12 +83,13 @@ import {
   getReglaNivelEbrGestion,
   getNivelEbrGestion,
   getMomentoVisitaEbr,
-  getSubmissionVisitaNum
+  getSubmissionVisitaNum,
+  isFichaMonitoreoDocente
 } from '../../domain/fichas/index.js';
 import {
   exportFichaIndividualPdf,
   exportConsolidadoReportPdf
-} from '../../pdf-template.js';
+} from '../../pdf-template.js?v=20261215_v2';
 import { getEbrSeccionesForVisita } from '../../ebr-gestion.js';
 import { isFichaJec, JEC_SECCIONES, getNivelLogroJec } from '../../jec-monitoreo.js';
 import { JEC_1ER_SECCIONES } from '../../jec-1er-monitoreo.js';
@@ -97,7 +98,8 @@ import { isFichaCebeGestion, CEBE_SECCIONES } from '../../cebe-gestion.js';
 import { isFichaPriteGestion, PRITE_SECCIONES } from '../../prite-gestion.js';
 import { getDirectivosActivosForColegio } from '../../directorio.js';
 import { exportarMatrizSeguimiento } from '../../exportarMatriz.js';
-import { exportarTableroEBRCompleto } from '../../exportarTableroEBR.js';
+import { exportarTableroEBRCompleto } from '../../exportarTableroEBR.js?v=20261215_v2';
+import { openComparativaVisitasModal } from './comparativa-visitas.js?v=20261215_cmp3';
 
 let _renderConsBodyHook = null;
 export function setRenderConsBodyHook(fn) { _renderConsBodyHook = fn; }
@@ -117,6 +119,7 @@ export const DEFAULT_FICHA_TYPES_METADATA = {
   'ft_ebr_gestion_1er': { grupo: 'EBR', nombreCorto: 'Gestión Escolar EBR', orden: 20, tieneVisitas: true },
   'ft_directivo': { grupo: 'EBR', nombreCorto: 'Directivo de IE', orden: 21, tieneVisitas: false },
   'ft_rubricas_aula': { grupo: 'Docentes', nombreCorto: 'Monitoreo a Docentes (EBR-EBA)', orden: 22, tieneVisitas: false },
+  'ft_cascada_ebr': { grupo: 'EBR', nombreCorto: 'Monitoreo en Cascada EBR', orden: 23, tieneVisitas: false },
   'ft_gestion_cebe': { grupo: 'CEBE / PRITE', nombreCorto: 'Gestión Escolar CEBE', orden: 30, tieneVisitas: true },
   'ft_prite_gestion': { grupo: 'CEBE / PRITE', nombreCorto: 'Gestión Escolar PRITE', orden: 31, tieneVisitas: true },
   'ft_materiales_cebe': { grupo: 'CEBE / PRITE', nombreCorto: 'Materiales educativos (CEBE/PRITE)', orden: 32, tieneVisitas: false },
@@ -224,6 +227,12 @@ export function getEnrichedFichaType(ft) {
     }
   }
 
+  // Monitoreo a Docentes (EBR-EBA / EBE): cada ficha guarda su Nº de visita (s.visita),
+  // por lo que en Reportes se habilita el filtro por visita.
+  if (isFichaDocenteReporte({ ...ft, grupo: autoGrupo || ft.grupo, nombreCorto: autoNombreCorto || ft.nombreCorto })) {
+    autoTieneVisitas = true;
+  }
+
   return {
     ...ft,
     grupo: autoGrupo || ft.modalidad || 'Otras fichas',
@@ -233,9 +242,38 @@ export function getEnrichedFichaType(ft) {
   };
 }
 
+/**
+ * Ficha de Monitoreo a Docentes (EBR-EBA o EBE), detectada por catálogo, grupo/modalidad o nombre corto.
+ */
+export function isFichaDocenteReporte(ft) {
+  if (!ft || typeof ft !== 'object') return false;
+  if (isFichaMonitoreoDocente(ft)) return true;
+  const grp = normalizeText(ft.grupo || '');
+  const mod = normalizeText(ft.modalidad || '');
+  const nc = normalizeText(ft.nombreCorto || '');
+  return grp === 'docentes' || mod === 'docentes' || nc.startsWith('monitoreo a docentes');
+}
+
+/**
+ * Nombre de archivo para reportes de Monitoreo a Docentes:
+ * MONITOREO_A_DOCENTES_EBR-EBA_VISITA_2_2026-12-15.xlsx  /  ..._TODAS_LAS_VISITAS_...
+ */
+export function buildDocenteReportFileName(ft, visita, ext, prefix = '') {
+  const nombre = String((ft && (ft.nombreCorto || ft.nombre)) || 'Monitoreo a Docentes')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[()]/g, '')
+    .replace(/[^A-Za-z0-9-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toUpperCase();
+  const v = String(visita || '').trim();
+  const visitaTag = (v && v !== 'ALL' && v !== '__ALL__') ? `VISITA_${v}` : 'TODAS_LAS_VISITAS';
+  const fecha = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return `${prefix}${nombre}_${visitaTag}_${fecha}.${ext}`;
+}
+
 export let consSelectedTypeId = '__ALL__';
-export let consFilters = { institucion: '', ugel: '', red: '', estado: '', visita: '', responsable: '', desde: '', hasta: '', distrito: '', tipoGestion: '' };
-export let filtrosReporte = { tipo: '__ALL__', visita: '', estado: '', responsable: '', institucion: '', red: '', ugel: '', distrito: '', tipoGestion: '', desde: '', hasta: '' };
+export let consFilters = { institucion: '', ugel: '', red: '', estado: '', visita: '', responsable: '', desde: '', hasta: '', distrito: '', tipoGestion: '', excluirConvenio: false };
+export let filtrosReporte = { tipo: '__ALL__', visita: '', estado: '', responsable: '', institucion: '', red: '', ugel: '', distrito: '', tipoGestion: '', desde: '', hasta: '', excluirConvenio: false };
 export let consExpanded = null; export function setConsExpanded(v) { consExpanded = v; }
 export let reportesHideTypes = false; export function setReportesHideTypes(v) { reportesHideTypes = v; }
 export let reportesSearchTerm = ''; export function setReportesSearchTerm(v) { reportesSearchTerm = v; }
@@ -278,6 +316,7 @@ export function syncFiltersState(newFilters) {
   consFilters.hasta = filtrosReporte.hasta || '';
   consFilters.distrito = filtrosReporte.distrito || '';
   consFilters.tipoGestion = filtrosReporte.tipoGestion || '';
+  consFilters.excluirConvenio = Boolean(filtrosReporte.excluirConvenio);
 
   // Restablecer paginación a página 1 al cambiar filtros
   pageFichasRegistradas = 1;
@@ -304,6 +343,11 @@ export function syncReportesUrl(filters) {
         url.searchParams.delete(paramName);
       }
     });
+    if (filters.excluirConvenio) {
+      url.searchParams.set('conv', '1');
+    } else {
+      url.searchParams.delete('conv');
+    }
     window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
   } catch (e) {
     console.warn('Error sincronizando URL de reportes:', e);
@@ -322,7 +366,8 @@ export function loadReportesFiltersFromUrl(state) {
     distrito: '',
     tipoGestion: '',
     desde: '',
-    hasta: ''
+    hasta: '',
+    excluirConvenio: false
   };
   if (typeof window === 'undefined' || !window.location) return f;
   try {
@@ -357,6 +402,7 @@ export function loadReportesFiltersFromUrl(state) {
     if (url.searchParams.get('tipogestion')) f.tipoGestion = url.searchParams.get('tipogestion');
     if (url.searchParams.get('desde')) f.desde = url.searchParams.get('desde');
     if (url.searchParams.get('hasta')) f.hasta = url.searchParams.get('hasta');
+    if (url.searchParams.get('conv') === '1') f.excluirConvenio = true;
   } catch (e) {
     console.warn('Error leyendo filtros desde URL:', e);
   }
@@ -1347,6 +1393,9 @@ export function renderSection2Html(statsList, instCount, state, getFichaType, us
     const rLabel = normalizeReiNumber(filtrosReporte.red) || filtrosReporte.red;
     activeChips.push({ key: 'red', label: `RED: ${rLabel}` });
   }
+  if (filtrosReporte.excluirConvenio) {
+    activeChips.push({ key: 'excluirConvenio', label: 'Sin Convenio / Parroquial' });
+  }
 
   const hasAnyFilter = activeChips.length > 0;
   const chipsHtml = activeChips.map(ch => `
@@ -1488,17 +1537,24 @@ export function renderSection2Html(statsList, instCount, state, getFichaType, us
       <div class="downloadButtonsWrap">
         <button type="button" class="btnDownloadAction btnExcel" id="exportExcel"
                 ${downloadDisabled ? 'disabled' : ''}
-                title="${esc(downloadDisabledTitle)}">
-          <span class="ic">📊</span> Exportar Excel
+                aria-label="Exportar Excel"
+                title="${esc(downloadDisabledTitle || 'Exportar Excel')}">
+          <span class="ic">📊</span> Excel
         </button>
         <button type="button" class="btnDownloadAction btnPdf" id="exportPdf"
                 ${downloadDisabled ? 'disabled' : ''}
-                title="${esc(downloadDisabledTitle)}">
-          <span class="ic">📥</span> Reporte Oficial (PDF)
+                aria-label="Reporte Oficial (PDF)"
+                title="${esc(downloadDisabledTitle || 'Reporte Oficial (PDF)')}">
+          <span class="ic">📥</span> PDF oficial
         </button>
+        <button type="button" class="btnDownloadAction btnComparativa" id="btnComparativaVisitas"
+                ${isAllMode ? 'disabled' : ''}
+                aria-label="Evolución por visita"
+                title="${isAllMode ? 'Selecciona una ficha concreta para ver su evolución por visita' : 'Ver la evolución de la ficha de Visita 1 a Visita 3 (con descarga en PDF)'}">📈 Evolución</button>
         <button type="button" class="btnDownloadAction btnClearFiltersAction" id="btnBottomClearFilters"
+                aria-label="Limpiar filtros"
                 title="Restablecer todos los filtros de búsqueda">
-          <span class="ic">↺</span> Limpiar filtros
+          <span class="ic">↺</span> Limpiar
         </button>
       </div>
     </div>
@@ -1600,6 +1656,9 @@ export function updateSection2DynamicParts(secFiltros, statsList, instCount, ft,
     const rLabel = normalizeReiNumber(filtrosReporte.red) || filtrosReporte.red;
     activeChips.push({ key: 'red', label: `RED: ${rLabel}` });
   }
+  if (filtrosReporte.excluirConvenio) {
+    activeChips.push({ key: 'excluirConvenio', label: 'Sin Convenio / Parroquial' });
+  }
 
   const hasAnyFilter = activeChips.length > 0;
   const chipsHtml = activeChips.map(ch => `
@@ -1624,8 +1683,9 @@ export function updateSection2DynamicParts(secFiltros, statsList, instCount, ft,
       btn.addEventListener('click', () => {
         const k = btn.dataset.clearFilter;
         if (k && filtrosReporte[k] !== undefined) {
-          filtrosReporte[k] = '';
-          consFilters[k] = '';
+          const emptyVal = k === 'excluirConvenio' ? false : '';
+          filtrosReporte[k] = emptyVal;
+          consFilters[k] = emptyVal;
           if (k === 'institucion') {
             const fi = secFiltros.querySelector('#fil_inst');
             if (fi) fi.value = '';
@@ -1656,7 +1716,8 @@ export function updateSection2DynamicParts(secFiltros, statsList, instCount, ft,
           distrito: '',
           tipoGestion: '',
           desde: '',
-          hasta: ''
+          hasta: '',
+          excluirConvenio: false
         };
         const frd = secFiltros.querySelector('#fil_red');
         if (frd) frd.value = '';
@@ -1702,11 +1763,11 @@ export function updateSection2DynamicParts(secFiltros, statsList, instCount, ft,
     const btnPd = dlBar.querySelector('#exportPdf');
     if (btnEx) {
       btnEx.disabled = downloadDisabled;
-      btnEx.title = downloadDisabledTitle;
+      btnEx.title = downloadDisabledTitle || 'Exportar Excel';
     }
     if (btnPd) {
       btnPd.disabled = downloadDisabled;
-      btnPd.title = downloadDisabledTitle;
+      btnPd.title = downloadDisabledTitle || 'Reporte Oficial (PDF)';
     }
   }
 }
@@ -2269,7 +2330,9 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
         if (isEbrExport) {
           const vNum = Number(filtrosReporte.visita);
           const subsVisita = statsList.map(x => x.s || x).filter(s => getMomentoVisitaEbr(s) === vNum);
-          await exportarTableroEBRCompleto(subsVisita, vNum, state.colegios || [], state);
+          await exportarTableroEBRCompleto(subsVisita, vNum, state.colegios || [], state, {
+            excluirConvenio: Boolean(filtrosReporte.excluirConvenio)
+          });
           const momTxt = vNum === 3 ? 'Tercer' : (vNum === 2 ? 'Segundo' : 'Primer');
           showToast(`✓ Tablero EBR generado: Visita ${vNum} (${momTxt} momento)`);
         } else {
@@ -2284,7 +2347,8 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
             isAllMode,
             ft,
             state,
-            getFichaType
+            getFichaType,
+            fileName: (!isAllMode && isFichaDocenteReporte(ft)) ? buildDocenteReportFileName(ft, filtrosReporte.visita, 'xlsx') : null
           });
           showToast(`Excel generado con éxito (${res.fileName})`);
         }
@@ -2331,9 +2395,45 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
           cfg.getFichaType = getFichaType;
           cfg.fichaTypes = state.fichaTypes;
           cfg.colegios = state.colegios;
+          if (!isAllMode && isFichaDocenteReporte(ft)) {
+            cfg.fileName = buildDocenteReportFileName(ft, filtrosReporte.visita, 'pdf', 'REPORTE_');
+          }
           await exportConsolidadoReportPdf(statsList, ft, filtrosReporte, isAllMode, cfg);
         }
       });
+    });
+  }
+
+  // Evolución por visita (modal; solo lectura de datos ya cargados)
+  const btnComparativa = secFiltros.querySelector('#btnComparativaVisitas');
+  if (btnComparativa) {
+    btnComparativa.addEventListener('click', () => {
+      if (!filtrosReporte.tipo || filtrosReporte.tipo === '__ALL__') {
+        showToast('Selecciona una ficha concreta para ver su evolución por visita.');
+        return;
+      }
+      try {
+        openComparativaVisitasModal({
+          state,
+          getFichaType,
+          user,
+          isAdmin,
+          fichaTypeId: filtrosReporte.tipo,
+          red: filtrosReporte.red || '',
+          extraFilters: { excluirConvenio: Boolean(filtrosReporte.excluirConvenio) },
+          deps: {
+            aplicarFiltrosReporte,
+            getEnrichedFichaType,
+            isFichaDocenteReporte,
+            getSubmissionStatusClean,
+            getGlobalRed: () => filtrosReporte.red,
+            setGlobalRed: (v) => { filtrosReporte.red = v; }
+          }
+        });
+      } catch (err) {
+        console.error('Error al abrir la evolución por visita:', err);
+        showToast('No se pudo abrir la evolución por visita.');
+      }
     });
   }
 

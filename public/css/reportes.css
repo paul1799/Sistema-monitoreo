@@ -1750,3 +1750,354 @@
     font-size: 8.5px !important;
   }
 }
+
+/* =========================================================================
+   COMPARATIVA POR VISITA (modal .cmpVis*) - 2026-12-15
+   Bloque nuevo; no modifica reglas existentes.
+   ========================================================================= */
+.btnDownloadAction.btnComparativa {
+  background: #1E3A8A;
+  color: #FFFFFF;
+  border-color: #1E40AF;
+  box-shadow: 0 2px 6px rgba(30, 58, 138, 0.25);
+}
+
+.btnDownloadAction.btnComparativa:hover:not(:disabled) {
+  background: #1E40AF;
+}
+
+.cmpVisOverlay .cmpVisCard {
+  max-width: 1080px;
+  max-height: 94vh;
+}
+
+.cmpVisBody {
+  gap: 14px;
+  background: #F8FAFC;
+}
+
+.cmpVisControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.cmpVisField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.cmpVisFieldFicha {
+  flex: 1 1 320px;
+}
+
+.cmpVisField label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #475569;
+}
+
+.cmpVisField select,
+.cmpVisSearch {
+  padding: 7px 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #FFFFFF;
+  color: #0F172A;
+  max-width: 100%;
+}
+
+.cmpVisCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0F766E;
+  cursor: pointer;
+  padding-bottom: 6px;
+}
+
+.cmpVisNote {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E3A8A;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+
+.cmpVisNotice {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+}
+
+.cmpVisNotice.cmpVisError {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #991B1B;
+}
+
+.cmpVisLoading {
+  padding: 24px;
+  text-align: center;
+  color: #475569;
+  font-size: 13px;
+}
+
+.cmpVisScope {
+  font-size: 11.5px;
+}
+
+.cmpVisBlock {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cmpVisBlockHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmpVisBlockTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0B1B36;
+}
+
+.cmpVisSearch {
+  min-width: 220px;
+}
+
+.cmpVisTableWrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cmpVisScroll {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.cmpVisTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  min-width: 640px;
+}
+
+.cmpVisTable th,
+.cmpVisTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #EEF2F7;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.cmpVisTable thead th {
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.cmpVisTable tbody th {
+  font-weight: 700;
+  color: #0F172A;
+  white-space: nowrap;
+}
+
+.cmpVisTable .cmpVisInstName {
+  white-space: normal;
+  min-width: 220px;
+}
+
+.cmpVisNum {
+  text-align: center !important;
+  white-space: nowrap;
+}
+
+.cmpVisStrong {
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.cmpVisMuted {
+  color: #64748B;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.cmpVisEmpty {
+  color: #94A3B8;
+  font-style: italic;
+  text-align: center;
+}
+
+.cmpVisRowClick {
+  cursor: pointer;
+}
+
+.cmpVisRowClick:hover,
+.cmpVisRowClick:focus {
+  background: #EFF6FF;
+  outline: none;
+}
+
+.cmpVisDist {
+  min-width: 240px;
+}
+
+.cmpVisBar {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #E2E8F0;
+}
+
+.cmpVisBarSeg {
+  display: block;
+  height: 100%;
+}
+
+.cmpVisSegLogrado { background: #16A34A; }
+.cmpVisSegProceso { background: #F59E0B; }
+.cmpVisSegInicio { background: #DC2626; }
+.cmpVisSegNone { background: #CBD5E1; }
+
+.cmpVisLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cmpVisLvlLogrado { color: #15803D; }
+.cmpVisLvlProceso { color: #B45309; }
+.cmpVisLvlInicio { color: #B91C1C; }
+.cmpVisLvlNone { color: #64748B; }
+
+.cmpVisLvl {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #F1F5F9;
+  margin-top: 2px;
+}
+
+.cmpVisLvl.cmpVisLvlLogrado { background: #DCFCE7; }
+.cmpVisLvl.cmpVisLvlProceso { background: #FEF3C7; }
+.cmpVisLvl.cmpVisLvlInicio { background: #FEE2E2; }
+
+.cmpVisDelta {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.cmpVisDeltaUp { color: #15803D; }
+.cmpVisDeltaDown { color: #B91C1C; }
+.cmpVisDeltaEq { color: #475569; }
+.cmpVisDeltaNone { color: #94A3B8; }
+
+@media (max-width: 768px) {
+  .cmpVisOverlay {
+    padding: 6px;
+  }
+
+  .cmpVisOverlay .cmpVisCard {
+    max-height: 98vh;
+  }
+
+  .cmpVisControls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cmpVisField,
+  .cmpVisSearch {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .cmpVisFieldFicha {
+    flex: 0 0 auto;
+  }
+
+
+}
+
+.cmpVisControls .cmpVisPdfBtn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 8px 14px;
+}
+
+@media (max-width: 768px) {
+  .cmpVisControls .cmpVisPdfBtn {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+
+/* =========================================================================
+   BARRA DE DESCARGAS: botones sin desborde de texto (2026-12-15)
+   En paneles angostos (drawer ~550 px) los botones pasan a otra fila
+   en lugar de recortar su texto. Bloque nuevo; no modifica reglas previas.
+   ========================================================================= */
+.downloadActionBar .downloadButtonsWrap {
+  flex-wrap: wrap;
+}
+
+.downloadActionBar .downloadButtonsWrap .btnDownloadAction {
+  flex: 1 1 auto;
+  min-width: max-content;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+@media (max-width: 820px) {
+  /* 4 botones en 2x2 (Excel | PDF / Evolución | Limpiar) */
+  .downloadActionBar .downloadButtonsWrap .btnComparativa,
+  .downloadActionBar .downloadButtonsWrap .btnClearFiltersAction {
+    grid-column: auto !important;
+  }
+
+  .downloadActionBar .downloadButtonsWrap .btnDownloadAction {
+    min-width: 0;
+  }
+}

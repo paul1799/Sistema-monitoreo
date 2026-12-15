@@ -369,3 +369,20 @@ export function mergeAndDeduplicateResponsables(responsablesList = [], rolesList
   );
 }
 
+/**
+ * Determina si una institución educativa tiene dependencia o gestión de Convenio,
+ * Parroquial o Pública de gestión privada.
+ */
+export function isColegioConvenioOParroquial(col) {
+  if (!col || typeof col !== 'object') return false;
+  const dep = normalizeText(col.dependencia || '');
+  const ges = normalizeText(col.tipoGestion || '');
+  const combined = `${dep} ${ges}`.trim();
+  if (!combined) return false;
+  return (
+    combined.includes('convenio') ||
+    combined.includes('parroquial') ||
+    combined.includes('publica de gestion privada')
+  );
+}
+

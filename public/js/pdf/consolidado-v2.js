@@ -21,7 +21,8 @@ import {
   isFichaEspecialistaJec,
   isFichaEbrGestionEscolar,
   isFichaEbrEbePrite,
-  isFichaMonitoreoDocente
+  isFichaMonitoreoDocente,
+  getSubmissionVisitaNum
 } from '../calc/detectors.js';
 
 import { ESPECIALISTA_JEC_OFICIAL } from '../calc/reglas.js';
@@ -85,6 +86,7 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
   if (filters.responsable) filtrosAplicados.push(`Responsable: ${filters.responsable}`);
   if (filters.distrito) filtrosAplicados.push(`Distrito: ${filters.distrito}`);
   if (filters.desde || filters.hasta) filtrosAplicados.push(`Período: ${filters.desde || 'inicio'} a ${filters.hasta || 'fin'}`);
+  if (filters.excluirConvenio) filtrosAplicados.push('Sin Convenio/Parroquial sin monitoreo');
   const filterSubtitle = filtrosAplicados.length ? `Filtros: ${filtrosAplicados.join(' · ')}` : 'Filtros: ninguno (todos los registros)';
 
   // Texto introductorio oficial con concordancia gramatical exacta y sin repetir filtros al final
@@ -661,9 +663,11 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
           });
         } else {
           const vFilter = filters.visita ? Number(filters.visita) : null;
-          const hasV3 = groupStats.some(x => Number(x.s?.visita) === 3 || Number(x.s?.momento) === 3 || x.s?.fichaTypeId === 'ft_msejec_3er');
-          const hasV2 = groupStats.some(x => Number(x.s?.visita) === 2 || Number(x.s?.momento) === 2 || x.s?.fichaTypeId === 'ft_msejec_2do');
-          const hasV1 = groupStats.some(x => Number(x.s?.visita) === 1 || Number(x.s?.momento) === 1 || x.s?.fichaTypeId === 'ft_msejec_1er' || x.s?.condicionesCumplidas !== undefined || (x.s?.puntajeTotal > 7));
+          // Momento real de cada ficha (por ids de respuestas / visita), no por campos sueltos
+          const momentosGrupo = new Set(groupStats.map(x => Number(getSubmissionVisitaNum(x.s, groupFt)) || 2));
+          const hasV3 = momentosGrupo.has(3);
+          const hasV2 = momentosGrupo.has(2);
+          const hasV1 = momentosGrupo.has(1);
           const vTarget = vFilter || (hasV1 && !hasV2 && !hasV3 ? 1 : (hasV3 && !hasV2 ? 3 : (hasV2 ? 2 : (hasV1 ? 1 : 2))));
 
           if (vTarget === 1) {
@@ -702,7 +706,7 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
         const isCoordGroup = isCoordPedagGroup || isCoordTutoriaGroup || isDocenteGroup;
         const coordColLabel = isDocenteGroup ? 'Docente Observado'
           : (isCoordPedagGroup ? 'Coordinador(a) Pedagógico'
-          : (isCoordTutoriaGroup ? 'Coordinador(a) de Tutoría' : 'REI'));
+            : (isCoordTutoriaGroup ? 'Coordinador(a) de Tutoría' : 'REI'));
 
         const matrizHeaders = ['N.°', 'Institución Educativa', (isCoordGroup ? coordColLabel : 'REI'), ...(showVisitaCol ? ['Visita'] : []), ...secHeaders, 'Global', 'Estado'];
 
@@ -996,7 +1000,18 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
   // ==========================================
   let notaMetodologicaTexto = '';
   if (isJec) {
-    notaMetodologicaTexto = 'El cumplimiento de la Ficha de Monitoreo JEC se determina según la regla oficial MINEDU/UGEL 03: Implementación lograda (>= 24 sí), Implementación parcial (12–23 sí), Implementación incipiente (< 12 sí). Se evalúan 31 indicadores de cumplimiento directo Sí/No.';
+    // Regla oficial según el momento (visita) de la ficha JEC
+    const NOTA_JEC = {
+      1: '1er momento: el nivel se determina por el puntaje de la rúbrica (37 indicadores, escala 1 a 3, máximo 111 puntos): Logrado (84–111), En proceso (57–83), Inicio (1–56). Las 7 condiciones previas se registran como Sí/No.',
+      2: '2do momento: Implementación lograda (24–31 sí), Implementación parcial (12–23 sí), Implementación incipiente (0–11 sí). Se evalúan 31 indicadores de cumplimiento directo Sí/No.',
+      3: '3er momento: Implementación lograda (21–26 sí), Implementación parcial (14–20 sí), Implementación incipiente (0–13 sí). Se evalúan 26 indicadores de cumplimiento directo Sí/No.'
+    };
+    const vNota = Number(filters.visita);
+    const momentosNota = (vNota === 1 || vNota === 2 || vNota === 3)
+      ? [vNota]
+      : [...new Set(statsList.filter(x => isFichaJec(x.s) || isFichaJec(fichaType)).map(x => Number(getSubmissionVisitaNum(x.s, fichaType)) || 2))].sort();
+    const partesNota = (momentosNota.length ? momentosNota : [2]).map(m => NOTA_JEC[m]).filter(Boolean);
+    notaMetodologicaTexto = 'El cumplimiento de la Ficha de Monitoreo JEC se determina según la regla oficial MINEDU/UGEL 03. ' + partesNota.join(' ');
   } else if (isEbr) {
     notaMetodologicaTexto = 'El cumplimiento se determina según el criterio unificado UGEL 03 (EBR / EBE / PRITE): Logrado (67%–100%), En proceso (34%–66%), Inicio (0%–33%). Cada indicador aplicable se evalúa según la escala establecida, excluyendo del cálculo los indicadores con No Aplica (N/A).';
   } else {
@@ -1036,6 +1051,11 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
     filename = `REPORTE_MONITOREO_GESTION_EBR_${momRomano}_MOMENTO_${fechaLimaStr}.pdf`;
     officialTitle = `REPORTE OFICIAL DE MONITOREO Y ASISTENCIA TÉCNICA A LA GESTIÓN ESCOLAR — ${momNombre.toUpperCase()}`;
     officialSubtitle = `${momNombre} · UGEL 03 · AGEBRE · ${filterSubtitle}`;
+  }
+
+  // Nombre de archivo explícito (p. ej. Monitoreo a Docentes: nombre del monitoreo + Nº de visita)
+  if (downloadConfig && downloadConfig.fileName) {
+    filename = String(downloadConfig.fileName);
   }
 
   // Bloque de firmas oficial dinámico

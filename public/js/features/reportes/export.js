@@ -13,9 +13,9 @@ import {
   getMomentoVisitaEbr
 } from '../../domain/fichas/index.js';
 import { openModalLimpiarRegistros } from '../../ui/modales-limpieza.js?v=20261103_v8';
-import { exportFichaIndividualPdf, exportConsolidadoReportPdf } from '../../pdf-template.js?v=20261125_v6';
+import { exportFichaIndividualPdf, exportConsolidadoReportPdf } from '../../pdf-template.js?v=20261215_v2';
 import { exportarMatrizSeguimiento } from '../../exportarMatriz.js';
-import { exportarTableroEBRCompleto } from '../../exportarTableroEBR.js';
+import { exportarTableroEBRCompleto } from '../../exportarTableroEBR.js?v=20261215_v2';
 
 export {
   openModalLimpiarRegistros,
@@ -63,7 +63,7 @@ export async function exportCsv(ft, statsList) {
     }
     if (isEbr) {
       const v = getMomentoVisitaEbr(s);
-      const maxPts = v === 2 ? 69 : 57;
+      const maxPts = v === 3 ? 45 : (v === 2 ? 69 : 57);
       const pts = (st.puntaje !== undefined && st.puntaje !== null) ? st.puntaje : (s.puntaje || '');
       const ptsStr = pts !== '' ? `${pts}/${maxPts}` : '';
       return [s.fecha, s.institucion, s.ugel, s.codigoModular, s.visita, subResp, dirFinal, ptsStr, (st.pct === null ? '' : st.pct + '%'), stLabel, extras, s.observaciones, comps];

@@ -5,6 +5,7 @@
    ========================================================================= */
 
 import { normalizarPersona } from './exportarMatriz.js?v=20260930_v4';
+import { isColegioConvenioOParroquial } from './core/utils/index.js?v=20261215_v2';
 import {
   INSTRUMENTO_EBR,
   valorANumericoEbr
@@ -135,7 +136,7 @@ function formatearFechaDDMMYYYY(fechaStr) {
  * @param {Object} [state] - Estado global opcional (para directorio y enriquecimiento)
  * @returns {Promise<{ buffer: Uint8Array, fileName: string }>}
  */
-export async function exportarTableroEBRCompleto(submissions, visita, colegios, state = null) {
+export async function exportarTableroEBRCompleto(submissions, visita, colegios, state = null, options = {}) {
   // ─── Regla 8.2: Validación estricta de visita en el servidor / cliente ──────
   const v = Number(visita);
   if (v !== 1 && v !== 2 && v !== 3) {
@@ -182,7 +183,7 @@ export async function exportarTableroEBRCompleto(submissions, visita, colegios, 
   wb.modified = new Date();
 
   // 1. Obtener universo de todas las IE EBR del ámbito (Regla 4.3)
-  const iesEbr = _obtenerColegiosEBR(colegios);
+  const iesEbr = _obtenerColegiosEBR(colegios, fichasVisita, Boolean(options && options.excluirConvenio));
 
   // 2. Mapear cada IE con su ficha (si existe) y datos de director
   const filasGenerales = _prepararFilasGenerales(iesEbr, fichasVisita, state, v);
@@ -1002,7 +1003,7 @@ function _construirHojaDocentes(ws, tableName, momentoKey, filasGenerales, titul
 
 // ─── Preparación y Enriquecimiento de Datos ──────────────────────────────────
 
-function _obtenerColegiosEBR(colegios) {
+function _obtenerColegiosEBR(colegios, fichasVisita = [], excluirConvenio = false) {
   const lista = colegios || [];
   const ebr = lista.filter(c => {
     const mod = String(c.modalidad || '').toUpperCase().trim();
@@ -1012,7 +1013,23 @@ function _obtenerColegiosEBR(colegios) {
     return true;
   });
 
-  const result = ebr.length > 0 ? ebr : lista;
+  let result = ebr.length > 0 ? ebr : lista;
+
+  if (excluirConvenio) {
+    const subsArr = Array.isArray(fichasVisita) ? fichasVisita : [];
+    result = result.filter(col => {
+      if (!isColegioConvenioOParroquial(col)) return true;
+      const codLocalCol = String(col.codigoLocal || '').trim();
+      const ieNomCol = String(col.ie || '').trim().toLowerCase();
+      return subsArr.some(s => {
+        const codSub = String(s.ie?.codigoLocal || s.codigoLocal || s.codigoModular || '').trim();
+        if (codLocalCol && codSub && codLocalCol === codSub) return true;
+        if (s.colegioId && col.id && s.colegioId === col.id) return true;
+        const ieSub = String(s.institucion || '').trim().toLowerCase();
+        return Boolean(ieNomCol && ieSub && ieNomCol === ieSub);
+      });
+    });
+  }
 
   return result.sort((a, b) => {
     const redA = String(a.rei || a.red || '').padStart(4, '0');

@@ -975,7 +975,7 @@ export async function exportFichaIndividualPdf(sub, fichaType, colegio = null, d
   const cleanCodLocal = sanitizeFilename(String(codLocal).replace(/[^0-9A-Za-z_-]/g, ''));
   const cleanIeName = sanitizeFilename(ieName);
   const filename = isDocenteFicha
-    ? `Ficha_Monitoreo_Docente_${cleanIeName}_${sanitizeFilename(docenteNombre || 'Docente')}_${getLimaDateStr()}.pdf`
+    ? `Ficha_Monitoreo_Docente_Visita_${Number(sub.visita) || 1}_${cleanIeName}_${sanitizeFilename(docenteNombre || 'Docente')}_${getLimaDateStr()}.pdf`
     : (isNivel14
       ? `Ficha_Monitoreo_Directivo_IE_${cleanCodLocal || 'IE'}_${cleanIeName}_${getLimaDateStr()}.pdf`
       : `Ficha_${sanitizeFilename(rawTypeName)}_${cleanIeName}_${getLimaDateStr()}.pdf`);

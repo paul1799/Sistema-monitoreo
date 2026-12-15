@@ -30,17 +30,17 @@ import {
   setConcursoSubTab,
   getDeletedFichaTypeIds,
   SEED_CONCURSOS_DEFAULTS,
-} from './ui.js?v=20261126_v2';
+} from './ui.js?v=20261215_v2';
 
 import { renderPortalView } from './portal.js?v=20261123_v10';
 import { renderDirectorioTab } from './directorio.js?v=20261123_v10';
 import { openUserProfileModal, openChangePasswordModal } from './ui/perfil-modal.js?v=20261123_v10';
 import { renderAlertasTab, getAlertCount } from './alertas.js?v=20261023_v3';
-import { ESPECIALISTA_JEC_OFICIAL } from './calcEngine.js?v=20261126_v2';
+import { ESPECIALISTA_JEC_OFICIAL } from './calcEngine.js?v=20261215_v2';
 import { safeSessionGet, safeSessionSet, safeSessionRemove } from './core/utils/storage.js?v=20261123_v10';
 import { PLANTILLAS_BASE_OFICIALES, ALIAS_A_PLANTILLA_BASE } from './catalogo-plantillas-base.js?v=20261124_v5';
 import { isFichaEbrGestionEscolar, isFichaCoordTutoriaJec } from './calc/detectors.js?v=20261103_v8';
-import { cleanForFirestore, mergeAndDeduplicateResponsables } from './ui/core-utils.js?v=20261126_v2';
+import { cleanForFirestore, mergeAndDeduplicateResponsables } from './ui/core-utils.js?v=20261215_v2';
 
 /* ============================= MANEJADORES GLOBALES DE ERROR ============================= */
 if (typeof window !== 'undefined') {
@@ -102,10 +102,10 @@ async function saveIdbCache(key, value) {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(AGEBRE_IDB_STORE, 'readwrite');
       tx.objectStore(AGEBRE_IDB_STORE).put(value, key);
-      tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(); };
-      tx.onerror = () => { try { db.close(); } catch (_) {} reject(tx.error); };
+      tx.oncomplete = () => { try { db.close(); } catch (_) { } resolve(); };
+      tx.onerror = () => { try { db.close(); } catch (_) { } reject(tx.error); };
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 async function loadIdbCache(key) {
@@ -114,8 +114,8 @@ async function loadIdbCache(key) {
     return await new Promise((resolve) => {
       const tx = db.transaction(AGEBRE_IDB_STORE, 'readonly');
       const req = tx.objectStore(AGEBRE_IDB_STORE).get(key);
-      req.onsuccess = () => { try { db.close(); } catch (_) {} resolve(req.result || null); };
-      req.onerror = () => { try { db.close(); } catch (_) {} resolve(null); };
+      req.onsuccess = () => { try { db.close(); } catch (_) { } resolve(req.result || null); };
+      req.onerror = () => { try { db.close(); } catch (_) { } resolve(null); };
     });
   } catch (_) {
     return null;
@@ -162,7 +162,7 @@ function saveArrayCache(key, arr, compactFn = null) {
     }
   } catch (_) {
     if (compactFn) {
-      try { jsonStr = JSON.stringify(arr.map(compactFn)); } catch (__) {}
+      try { jsonStr = JSON.stringify(arr.map(compactFn)); } catch (__) { }
     }
   }
   if (!jsonStr) return;
@@ -170,14 +170,14 @@ function saveArrayCache(key, arr, compactFn = null) {
     sessionStorage.setItem(key, jsonStr);
   } catch (_) {
     if (compactFn) {
-      try { sessionStorage.setItem(key, JSON.stringify(arr.map(compactFn))); } catch (__) {}
+      try { sessionStorage.setItem(key, JSON.stringify(arr.map(compactFn))); } catch (__) { }
     }
   }
   try {
     localStorage.setItem(key, jsonStr);
   } catch (_) {
     if (compactFn) {
-      try { localStorage.setItem(key, JSON.stringify(arr.map(compactFn))); } catch (__) {}
+      try { localStorage.setItem(key, JSON.stringify(arr.map(compactFn))); } catch (__) { }
     }
   }
 }
@@ -191,7 +191,7 @@ function getCachedArray(key) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return [];
 }
@@ -237,7 +237,7 @@ function getInitialFichaTypes() {
       });
     }
     initial.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''));
-  } catch (_) {}
+  } catch (_) { }
   return initial;
 }
 
@@ -287,7 +287,7 @@ function isAdmin() {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const email = (currentUser?.email || uDoc?.email || '').toLowerCase();
@@ -358,7 +358,7 @@ function seleccionarModulo(mod) {
     if (welcomeBanner) welcomeBanner.classList.remove('welcomeBanner--concursos');
   } else if (mod === 'concursos') {
     ensureConcursoListeners();
-      safeSessionSet('agebre_active_modulo', 'concursos');
+    safeSessionSet('agebre_active_modulo', 'concursos');
     state.activeTab = 'concursos';
     if (welcomeBanner) welcomeBanner.classList.add('welcomeBanner--concursos');
   }
@@ -521,7 +521,7 @@ function navigate(tab) {
   if (tab === 'concursos') {
     state.modulo = 'concursos';
     ensureConcursoListeners();
-      safeSessionSet('agebre_active_modulo', 'concursos');
+    safeSessionSet('agebre_active_modulo', 'concursos');
   } else {
     state.modulo = 'monitoreo';
     safeSessionSet('agebre_active_modulo', 'monitoreo');
@@ -598,48 +598,48 @@ function render() {
 
   try {
     switch (state.activeTab) {
-    case 'dashboard':
-      if (!state.fichaTypes || state.fichaTypes.length === 0) {
-        state.fichaTypes = getInitialFichaTypes();
-      }
-      c.innerHTML = viewDashboard(state, getFichaType, render);
-      break;
-    case 'registrar':
-      renderRegistrarTab(c, state, getFichaType, dbNs, currentUser, navigate, isAdmin());
-      break;
-    case 'consolidado':
-      renderConsolidadoTab(c, state, getFichaType, dbNs, isAdmin(), navigate, currentUser);
-      break;
-    case 'concursos':
-      ensureConcursoListeners();
-      renderConcursosTab(c, state, dbNs, isAdmin(), currentUser, navigate);
-      break;
-    case 'colegios':
-      ensureDirectivosListener();
-      renderColegiosTab(c, state, getFichaType, dbNs, isAdmin(), currentUser);
-      break;
-    case 'directorio':
-      ensureDirectivosListener();
-      renderDirectorioTab(c, state, dbNs, isAdmin(), currentUser, navigate);
-      break;
-    case 'alertas':
-      state.activeTab = 'dashboard';
-      if (!state.fichaTypes || state.fichaTypes.length === 0) state.fichaTypes = getInitialFichaTypes();
-      c.innerHTML = viewDashboard(state, getFichaType, render);
-      break;
-    case 'tipos':
-      ensureFirmasListeners();
-      state.activeTab = 'registrar';
-      if (isAdmin()) setRegistrarSubTab('plantillas');
-      renderRegistrarTab(c, state, getFichaType, dbNs, currentUser, navigate, isAdmin());
-      break;
-    case 'usuarios':
-      ensureAdminRoleListeners();
-      isAdmin() ? renderUsuariosTab(c, state, dbNs, currentUser) : renderForbidden(c);
-      break;
-    case 'responsables':
-      renderResponsablesTab(c, state, dbNs, isAdmin(), currentUser);
-      break;
+      case 'dashboard':
+        if (!state.fichaTypes || state.fichaTypes.length === 0) {
+          state.fichaTypes = getInitialFichaTypes();
+        }
+        c.innerHTML = viewDashboard(state, getFichaType, render);
+        break;
+      case 'registrar':
+        renderRegistrarTab(c, state, getFichaType, dbNs, currentUser, navigate, isAdmin());
+        break;
+      case 'consolidado':
+        renderConsolidadoTab(c, state, getFichaType, dbNs, isAdmin(), navigate, currentUser);
+        break;
+      case 'concursos':
+        ensureConcursoListeners();
+        renderConcursosTab(c, state, dbNs, isAdmin(), currentUser, navigate);
+        break;
+      case 'colegios':
+        ensureDirectivosListener();
+        renderColegiosTab(c, state, getFichaType, dbNs, isAdmin(), currentUser);
+        break;
+      case 'directorio':
+        ensureDirectivosListener();
+        renderDirectorioTab(c, state, dbNs, isAdmin(), currentUser, navigate);
+        break;
+      case 'alertas':
+        state.activeTab = 'dashboard';
+        if (!state.fichaTypes || state.fichaTypes.length === 0) state.fichaTypes = getInitialFichaTypes();
+        c.innerHTML = viewDashboard(state, getFichaType, render);
+        break;
+      case 'tipos':
+        ensureFirmasListeners();
+        state.activeTab = 'registrar';
+        if (isAdmin()) setRegistrarSubTab('plantillas');
+        renderRegistrarTab(c, state, getFichaType, dbNs, currentUser, navigate, isAdmin());
+        break;
+      case 'usuarios':
+        ensureAdminRoleListeners();
+        isAdmin() ? renderUsuariosTab(c, state, dbNs, currentUser) : renderForbidden(c);
+        break;
+      case 'responsables':
+        renderResponsablesTab(c, state, dbNs, isAdmin(), currentUser);
+        break;
     }
   } catch (renderErr) {
     console.error('Error al renderizar pestaña ' + state.activeTab + ':', renderErr);
@@ -679,10 +679,10 @@ function healCoordTutoriaSubmissions(subs, dbNs) {
   if (!Array.isArray(subs)) return subs;
 
   subs.forEach(s => {
-    const isCoordTut = s.fichaTypeId === 'ft_coord_tutoria_jec' || 
-                       s.fichaTypeId === 'ft_coord_tutoria' || 
-                       (s.fichaTypeNombre || '').toLowerCase().includes('coordinador(a) de tutoría') ||
-                       (s.fichaTypeNombre || '').toLowerCase().includes('coordinador de tutoria');
+    const isCoordTut = s.fichaTypeId === 'ft_coord_tutoria_jec' ||
+      s.fichaTypeId === 'ft_coord_tutoria' ||
+      (s.fichaTypeNombre || '').toLowerCase().includes('coordinador(a) de tutoría') ||
+      (s.fichaTypeNombre || '').toLowerCase().includes('coordinador de tutoria');
     if (!isCoordTut) return;
 
     s.fichaTypeId = 'ft_coord_tutoria_jec';
@@ -746,7 +746,20 @@ async function hydrateCacheFromIdb() {
     if (changed && state.activeTab !== 'registrar') {
       renderDebounced();
     }
-  } catch (_) {}
+  } catch (_) { }
+}
+
+// Manejador común de errores de onSnapshot. Definido a nivel de módulo porque también lo usan
+// ensureConcursoListeners, ensureDirectivosListener, ensureAdminRoleListeners y ensureFirmasListeners.
+function handleSnapErr(colName, err, showUserToast = false) {
+  // Si la sesión se cerró o se está cerrando, los listeners devuelven permission-denied de forma natural
+  if (!currentUser || err?.code === 'permission-denied') {
+    return;
+  }
+  console.error(`${colName} snapshot error`, err);
+  if (showUserToast) {
+    showToast('Error leyendo ' + colName + ': [' + (err?.code || 'error') + '] ' + (err?.message || ''));
+  }
 }
 
 function startListeners() {
@@ -755,17 +768,6 @@ function startListeners() {
   startListeners._started = true;
   liveSyncState = { fichaTypes: false, submissions: false };
   setConnectionState('syncing');
-
-  const handleSnapErr = (colName, err, showUserToast = false) => {
-    // Si la sesión se cerró o se está cerrando, los listeners devuelven permission-denied de forma natural
-    if (!currentUser || err?.code === 'permission-denied') {
-      return;
-    }
-    console.error(`${colName} snapshot error`, err);
-    if (showUserToast) {
-      showToast('Error leyendo ' + colName + ': [' + (err.code || 'error') + '] ' + err.message);
-    }
-  };
 
   activeUnsubscribers.push(
     dbNs.collection('fichaTypes').onSnapshot(snap => {
@@ -860,7 +862,7 @@ function startListeners() {
         jecDoc.tieneVisitas = true;
         jecDoc.tipoVisitas = 'items_por_visita';
         jecDoc.visitas = Array.isArray(jecDoc.visitas) && jecDoc.visitas.length > 0 ? jecDoc.visitas : officialJec.visitas;
-        
+
         // Preservar fielmente las secciones por visita editadas desde el sistema (Módulos -> Plantillas)
         const mergedSecs = {
           ...(officialJec.seccionesPorVisita || {}),
@@ -909,7 +911,7 @@ function startListeners() {
 
         // Para jecDoc.secciones: garantizar que contenga la estructura estándar de 2do Momento (31 ítems o editada)
         // y nunca sea reemplazada por las rúbricas del 1er Momento
-        const has1erItems = Array.isArray(jecDoc.secciones) && jecDoc.secciones.some(s => (s.items || []).some(i => i.id?.startsWith('jec1_') || i.id?.startsWith('cond_')));
+        const has1erItems = Array.isArray(jecDoc.secciones) && jecDoc.secciones.some(s => (s.items || []).some(i => i.id?.startsWith('jec1_') || i.id?.startsWith('cond_') || /^c\d+$/i.test(i.id || '') || /^it_\d+$/i.test(i.id || '')));
         if (!jecDoc.secciones || jecDoc.secciones.length === 0 || has1erItems) {
           jecDoc.secciones = mergedSecs[1] || officialJec.secciones;
         }
@@ -988,15 +990,15 @@ function startListeners() {
       // Sanitizar Monitoreo a las Funciones del Coordinador(a) de Tutoría (JEC) (6 aspectos oficiales)
       const coordTutDoc = activeRaw.find(x => x.id === 'ft_coord_tutoria_jec' || x.id === 'ft_coord_tutoria');
       if (coordTutDoc && PLANTILLAS_BASE_OFICIALES.ft_coord_tutoria_jec) {
-        const needsRepair = !Array.isArray(coordTutDoc.secciones) || 
-                            coordTutDoc.secciones.length < 6 || 
-                            coordTutDoc.secciones.some(s => s.nombre?.toLowerCase().includes('visita al aula') && s.items?.length > 5);
+        const needsRepair = !Array.isArray(coordTutDoc.secciones) ||
+          coordTutDoc.secciones.length < 6 ||
+          coordTutDoc.secciones.some(s => s.nombre?.toLowerCase().includes('visita al aula') && s.items?.length > 5);
         if (needsRepair) {
           coordTutDoc.secciones = JSON.parse(JSON.stringify(PLANTILLAS_BASE_OFICIALES.ft_coord_tutoria_jec.secciones));
           coordTutDoc.extras = JSON.parse(JSON.stringify(PLANTILLAS_BASE_OFICIALES.ft_coord_tutoria_jec.extras));
           coordTutDoc.regla_nivel = PLANTILLAS_BASE_OFICIALES.ft_coord_tutoria_jec.regla_nivel;
           coordTutDoc.escala = 'ESCALA_1_3';
-// Normalizado defensivo en memoria
+          // Normalizado defensivo en memoria
         }
       }
 
@@ -1005,15 +1007,15 @@ function startListeners() {
       if (rubricasDoc && PLANTILLAS_BASE_OFICIALES.ft_rubricas_aula) {
         const canon = PLANTILLAS_BASE_OFICIALES.ft_rubricas_aula;
         const compTbl = Array.isArray(rubricasDoc.tablas) ? rubricasDoc.tablas.find(t => t.id === 'tbl_compromisos_rubricas_aula') : null;
-        const needsUpdate = !Array.isArray(rubricasDoc.secciones) || 
-                            rubricasDoc.secciones.length < 2 || 
-                            !Array.isArray(rubricasDoc.tablas) || 
-                            rubricasDoc.tablas.length < 5 ||
-                            !compTbl ||
-                            (compTbl.filas && compTbl.filas.length > 1) ||
-                            (Array.isArray(rubricasDoc.extras) && rubricasDoc.extras.some(e => e && (e.id === 'ex_hora_inicio' || e.id === 'ex_hora_fin'))) ||
-                            !rubricasDoc.tablas.some(t => t.id === 'tbl_datos_planif_2_1') ||
-                            !rubricasDoc.tablas.some(t => t.id === 'tbl_retroalimentacion_planificacion');
+        const needsUpdate = !Array.isArray(rubricasDoc.secciones) ||
+          rubricasDoc.secciones.length < 2 ||
+          !Array.isArray(rubricasDoc.tablas) ||
+          rubricasDoc.tablas.length < 5 ||
+          !compTbl ||
+          (compTbl.filas && compTbl.filas.length > 1) ||
+          (Array.isArray(rubricasDoc.extras) && rubricasDoc.extras.some(e => e && (e.id === 'ex_hora_inicio' || e.id === 'ex_hora_fin'))) ||
+          !rubricasDoc.tablas.some(t => t.id === 'tbl_datos_planif_2_1') ||
+          !rubricasDoc.tablas.some(t => t.id === 'tbl_retroalimentacion_planificacion');
         if (needsUpdate) {
           rubricasDoc.nombre = canon.nombre;
           rubricasDoc.nombreCorto = canon.nombreCorto;
@@ -1028,7 +1030,7 @@ function startListeners() {
           rubricasDoc.tablas = JSON.parse(JSON.stringify(canon.tablas));
           rubricasDoc.compromisos = JSON.parse(JSON.stringify(canon.compromisos));
           rubricasDoc.regla_nivel = canon.regla_nivel;
-// Normalizado defensivo en memoria
+          // Normalizado defensivo en memoria
         }
       }
 
@@ -1061,7 +1063,7 @@ function startListeners() {
             const currentSubs = state.submissions || [];
             const hasSubs = currentSubs.some(s => s.fichaTypeId === item.id);
             if (!hasSubs) {
-              dbNs.collection('fichaTypes').doc(item.id).delete().catch(() => {});
+              dbNs.collection('fichaTypes').doc(item.id).delete().catch(() => { });
             }
           }
           return;
@@ -1078,7 +1080,7 @@ function startListeners() {
             const currentSubs = state.submissions || [];
             const hasSubs = currentSubs.some(s => s.fichaTypeId === item.id);
             if (!hasSubs) {
-              dbNs.collection('fichaTypes').doc(item.id).delete().catch(() => {});
+              dbNs.collection('fichaTypes').doc(item.id).delete().catch(() => { });
             }
           }
           return;
@@ -1198,7 +1200,7 @@ function startListeners() {
           if (docSnap && docSnap.exists) {
             const data = { id: currentUser.uid, ...docSnap.data() };
             state.currentUserRoleDoc = data;
-            try { sessionStorage.setItem('agebre_user_doc_' + currentUser.uid, JSON.stringify(data)); } catch (_) {}
+            try { sessionStorage.setItem('agebre_user_doc_' + currentUser.uid, JSON.stringify(data)); } catch (_) { }
             const effectiveRole = data.role || (data.userType === 'coordinador' ? 'admin' : 'general');
             if (effectiveRole && effectiveRole !== currentRole) {
               currentRole = effectiveRole;
@@ -1317,7 +1319,7 @@ function ensureAdminRoleListeners() {
     dbNs.collection('roles').onSnapshot(snap => {
       state.roles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       state.roles.sort((a, b) => (a.email || '').localeCompare(b.email || ''));
-      try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) {}
+      try { localStorage.setItem('agebre_cache_roles', JSON.stringify(state.roles)); } catch (_) { }
       const rawResp = Array.isArray(state._rawResponsables) ? state._rawResponsables : (state.responsables || []);
       state.responsables = mergeAndDeduplicateResponsables(rawResp, state.roles, ESPECIALISTA_JEC_OFICIAL);
       saveArrayCache('agebre_cache_responsables', state.responsables);
@@ -1554,7 +1556,7 @@ function triggerLogout() {
         console.warn('Aviso al cambiar de cuenta:', err);
       }
     },
-    onCancelLogout: () => {}
+    onCancelLogout: () => { }
   });
 }
 
@@ -1571,12 +1573,12 @@ function onLogin(user, role, userRoleDoc) {
 
   if (userRoleDoc) {
     state.currentUserRoleDoc = userRoleDoc;
-    try { sessionStorage.setItem('agebre_user_doc_' + user.uid, JSON.stringify(userRoleDoc)); } catch (_) {}
+    try { sessionStorage.setItem('agebre_user_doc_' + user.uid, JSON.stringify(userRoleDoc)); } catch (_) { }
   } else {
     try {
       const stored = sessionStorage.getItem('agebre_user_doc_' + user.uid);
       if (stored) state.currentUserRoleDoc = JSON.parse(stored);
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Si el usuario no tiene acceso a concursos habilitado por el administrador, ingresa directamente a Monitoreo y Seguimiento
@@ -1743,14 +1745,14 @@ async function initApp() {
     console.error('No se pudo inicializar Firebase. Revisa FIREBASE_CONFIG.', e);
     setConnectionState('offline');
     document.getElementById('loginScreen').style.display = 'flex';
-  const loginViewSection = document.getElementById('loginViewSection');
-  if (loginViewSection) loginViewSection.style.display = 'block';
-  const registerViewSection = document.getElementById('registerViewSection');
-  if (registerViewSection) registerViewSection.style.display = 'none';
-  const forgotViewSection = document.getElementById('forgotViewSection');
-  if (forgotViewSection) forgotViewSection.style.display = 'none';
-  const verifyOtpSection = document.getElementById('verifyOtpSection');
-  if (verifyOtpSection) verifyOtpSection.style.display = 'none';
+    const loginViewSection = document.getElementById('loginViewSection');
+    if (loginViewSection) loginViewSection.style.display = 'block';
+    const registerViewSection = document.getElementById('registerViewSection');
+    if (registerViewSection) registerViewSection.style.display = 'none';
+    const forgotViewSection = document.getElementById('forgotViewSection');
+    if (forgotViewSection) forgotViewSection.style.display = 'none';
+    const verifyOtpSection = document.getElementById('verifyOtpSection');
+    if (verifyOtpSection) verifyOtpSection.style.display = 'none';
     document.getElementById('loginError').textContent =
       'No se pudo inicializar Firebase. Revisa la configuración (firebase-config.js).';
     return;

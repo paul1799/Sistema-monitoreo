@@ -3,4 +3,4 @@
    UGEL 03 · AGEBRE · Fase 1 Reorganización
    ========================================================================= */
 
-export * from '../core/utils/index.js?v=20261126_v2';
+export * from '../core/utils/index.js?v=20261215_v2';

@@ -6,7 +6,7 @@
 import { esc, showToast, lockBodyScroll, unlockBodyScroll } from './core-utils.js';
 import { getAuth, updatePassword, updateProfile } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 import { sendSecurityNotificationEmail } from '../core/email-service.js?v=20261120_v1';
-import { adminDirectResetPassword } from '../core/firebase/admin-service.js?v=20261119_v8';
+import { adminDirectResetPassword } from '../core/firebase/admin-service.js?v=20261204_v1';
 
 /**
  * Modal para que cualquier especialista (o usuario conectado) actualice sus datos personales
@@ -31,7 +31,7 @@ export function openUserProfileModal(state, dbNs, currentUser, onUpdate) {
       try {
         const raw = sessionStorage.getItem('agebre_user_doc_' + uid);
         if (raw) return JSON.parse(raw);
-      } catch (_) {}
+      } catch (_) { }
       return null;
     })() || {};
 
@@ -141,7 +141,7 @@ export function openUserProfileModal(state, dbNs, currentUser, onUpdate) {
 
         // Sincronizar en directorio de responsables si existe
         if (state?.responsables && Array.isArray(state.responsables)) {
-          const respMatch = state.responsables.find(r => 
+          const respMatch = state.responsables.find(r =>
             (r.correo && r.correo.toLowerCase() === currentEmail.toLowerCase()) ||
             (r.nombresApellidos && r.nombresApellidos.toLowerCase() === currentNombre.toLowerCase())
           );
@@ -151,7 +151,7 @@ export function openUserProfileModal(state, dbNs, currentUser, onUpdate) {
               celular: nuevoCelular,
               cargo: nuevoCargo,
               actualizadoEn: Date.now()
-            }, { merge: true }).catch(() => {});
+            }, { merge: true }).catch(() => { });
             respMatch.nombresApellidos = nuevoNombre;
             respMatch.celular = nuevoCelular;
             respMatch.cargo = nuevoCargo;
@@ -164,7 +164,7 @@ export function openUserProfileModal(state, dbNs, currentUser, onUpdate) {
         if (currentUser) {
           await updateProfile(currentUser, { displayName: nuevoNombre });
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // 3. Actualizar memoria y sesión local
       if (state?.currentUserRoleDoc) {
@@ -181,7 +181,7 @@ export function openUserProfileModal(state, dbNs, currentUser, onUpdate) {
           parsed.cargo = nuevoCargo;
           sessionStorage.setItem('agebre_user_doc_' + uid, JSON.stringify(parsed));
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // 4. Actualizar visualización en barra superior
       const elName = document.getElementById('topUserName');
@@ -341,7 +341,7 @@ export function openChangePasswordModal(currentUser, dbNs = null) {
           actionUrl: window.location.origin,
           actionText: 'Ingresar al Sistema'
         });
-      } catch (_) {}
+      } catch (_) { }
 
       // 3. Registrar auditoría en Firestore
       if (dbNs) {
@@ -354,7 +354,7 @@ export function openChangePasswordModal(currentUser, dbNs = null) {
             fecha: new Date().toISOString(),
             detalle: `El usuario ${userEmail} actualizó su propia contraseña de acceso con éxito.`
           });
-        } catch (_) {}
+        } catch (_) { }
       }
 
       showToast('Tu contraseña ha sido actualizada correctamente.');
@@ -562,7 +562,7 @@ export function openAdminResetPasswordModal(userDoc, dbNs, currentUser, onComple
             fecha: new Date().toISOString(),
             detalle: `El administrador ${currentUser?.email || 'admin'} restableció la clave de acceso de ${targetEmail} directamente en Firebase Authentication. Notificación única despachada con éxito.`
           });
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // 4. Mostrar pantalla de éxito con botón para copiar credenciales

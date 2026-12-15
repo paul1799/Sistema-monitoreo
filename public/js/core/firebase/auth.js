@@ -32,12 +32,11 @@ import {
 
 import {
   adminDirectResetPassword,
-  generatePasswordResetLink,
-  saveAdminVerificationRecord,
-  getAdminVerificationRecord
-} from './admin-service.js?v=20261120_v2';
+  requestPasswordResetCode,
+  confirmPasswordResetCode
+} from './admin-service.js?v=20261204_v1';
 
-export { getAuth, signOut, sendPasswordResetEmail, generateOtpCode, sendOtpEmail, sendSecurityNotificationEmail, adminDirectResetPassword, generatePasswordResetLink };
+export { getAuth, signOut, sendPasswordResetEmail, generateOtpCode, sendOtpEmail, sendSecurityNotificationEmail, adminDirectResetPassword };
 
 /**
  * Obtiene el documento completo de perfil/rol del usuario desde Firestore
@@ -99,10 +98,10 @@ export async function resolveRole(user, firestoreDb) {
             estadoVerificacion: data.estadoVerificacion || 'verificado'
           }));
         }
-      }).catch(() => {});
+      }).catch(() => { });
       return isMasterAdmin ? 'admin' : cachedRole;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   // 2. Verificar si el documento ya existe en Firestore
   const roleRef = doc(firestoreDb, 'roles', user.uid);
@@ -125,7 +124,7 @@ export async function resolveRole(user, firestoreDb) {
     try {
       sessionStorage.setItem('agebre_role_' + user.uid, role);
       sessionStorage.setItem('agebre_user_doc_' + user.uid, JSON.stringify(enrichedDoc));
-    } catch (_) {}
+    } catch (_) { }
     return role;
   }
 
@@ -136,7 +135,7 @@ export async function resolveRole(user, firestoreDb) {
     if (pStr) {
       pendingData = JSON.parse(pStr);
     }
-  } catch (_) {}
+  } catch (_) { }
 
   const bootstrapRef = doc(firestoreDb, 'meta', 'bootstrap');
   const bootstrapSnap = await getDoc(bootstrapRef).catch(() => null);
@@ -168,7 +167,7 @@ export async function resolveRole(user, firestoreDb) {
   try {
     await setDoc(roleRef, newDoc);
     if (!alreadyClaimed && isCoordinador) {
-      await setDoc(bootstrapRef, { claimed: true }, { merge: true }).catch(() => {});
+      await setDoc(bootstrapRef, { claimed: true }, { merge: true }).catch(() => { });
     }
   } catch (err) {
     console.warn('Aviso al guardar documento inicial de rol:', err);
@@ -178,7 +177,7 @@ export async function resolveRole(user, firestoreDb) {
   try {
     sessionStorage.setItem('agebre_role_' + user.uid, finalAppRole);
     sessionStorage.setItem('agebre_user_doc_' + user.uid, JSON.stringify({ id: user.uid, ...newDoc, role: finalAppRole }));
-  } catch (_) {}
+  } catch (_) { }
 
   return finalAppRole;
 }
@@ -220,7 +219,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         sessionStorage.removeItem('agebre_active_otp');
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   let otpCountdownTimer = null;
   let resendCooldownTimer = null;
@@ -392,7 +391,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       try {
         const stored = sessionStorage.getItem('agebre_active_otp');
         if (stored) activeOtpState = JSON.parse(stored);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (!activeOtpState) {
@@ -420,7 +419,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       activeOtpState.attemptsLeft--;
       try {
         sessionStorage.setItem('agebre_active_otp', JSON.stringify(activeOtpState));
-      } catch (_) {}
+      } catch (_) { }
 
       if (otpAttemptsDisplay) {
         otpAttemptsDisplay.textContent = `${activeOtpState.attemptsLeft} restante${activeOtpState.attemptsLeft === 1 ? '' : 's'}`;
@@ -458,7 +457,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       try {
         const cred = await signInWithEmailAndPassword(auth, activeOtpState.email, activeOtpState.password);
         user = cred.user;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const currentUid = user?.uid || activeOtpState?.uid;
@@ -470,7 +469,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
           try {
             const cached = sessionStorage.getItem('agebre_pending_reg_' + (user?.email || activeOtpState?.email || '').toLowerCase());
             if (cached) prof = JSON.parse(cached);
-          } catch (_) {}
+          } catch (_) { }
         }
         const updatePayload = {
           estadoVerificacion: 'verificado',
@@ -493,7 +492,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         await setDoc(vRef, {
           estado: 'verificado',
           verificadoEn: Date.now()
-        }, { merge: true }).catch(() => {});
+        }, { merge: true }).catch(() => { });
       } catch (err) {
         console.warn('Aviso al actualizar verificación en Firestore:', err);
       }
@@ -502,7 +501,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
     try {
       sessionStorage.removeItem('agebre_active_otp');
       sessionStorage.removeItem('agebre_user_doc_' + currentUid);
-    } catch (_) {}
+    } catch (_) { }
 
     // Transición suave hacia la aplicación principal
     setTimeout(async () => {
@@ -513,7 +512,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         try {
           role = await resolveRole(user, firestoreDb);
           userRoleDoc = await getUserRoleDoc(user.uid, firestoreDb);
-        } catch (_) {}
+        } catch (_) { }
         onLogin(user, role, userRoleDoc);
       } else if (activeOtpState.email && activeOtpState.password) {
         try {
@@ -540,7 +539,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         try {
           const stored = sessionStorage.getItem('agebre_active_otp');
           if (stored) activeOtpState = JSON.parse(stored);
-        } catch (_) {}
+        } catch (_) { }
       }
       if (!activeOtpState) return;
 
@@ -552,7 +551,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
 
       try {
         sessionStorage.setItem('agebre_active_otp', JSON.stringify(activeOtpState));
-      } catch (_) {}
+      } catch (_) { }
 
       resetOtpInputs();
       if (otpAttemptsDisplay) {
@@ -563,7 +562,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       startOtpCountdown(activeOtpState.expiresAt);
       startResendCooldown(60);
 
-// Codigo no mostrado en pantalla por seguridad institucional
+      // Codigo no mostrado en pantalla por seguridad institucional
 
       await sendOtpEmail({
         firestoreDb,
@@ -586,11 +585,11 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       stopOtpTimers();
       try {
         sessionStorage.removeItem('agebre_active_otp');
-      } catch (_) {}
+      } catch (_) { }
       if (auth.currentUser) {
         try {
           await signOut(auth);
-        } catch (_) {}
+        } catch (_) { }
       }
       showSection(registerSection);
     });
@@ -958,7 +957,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       try {
         sessionStorage.setItem('agebre_pending_reg_' + email.toLowerCase(), JSON.stringify(pendingProfile));
         sessionStorage.setItem('agebre_active_otp', JSON.stringify(otpState));
-      } catch (_) {}
+      } catch (_) { }
 
       if (submitBtn) {
         submitBtn.disabled = true;
@@ -975,7 +974,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         activeOtpState.uid = user.uid;
         try {
           sessionStorage.setItem('agebre_active_otp', JSON.stringify(activeOtpState));
-        } catch (_) {}
+        } catch (_) { }
 
         // Registrar perfil inicial en colección 'roles'
         try {
@@ -1066,91 +1065,28 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       }
 
       try {
-        // 1. Obtener el nombre del usuario desde Firestore si está registrado
-        let userName = 'Especialista';
-        let targetUid = null;
-        if (firestoreDb) {
-          try {
-            const qSnap = await getDocs(query(collection(firestoreDb, 'roles'), where('email', '==', email)));
-            if (!qSnap.empty) {
-              const rDoc = qSnap.docs[0];
-              targetUid = rDoc.id;
-              const rData = rDoc.data();
-              userName = (rData.nombre || rData.nombresApellidos || rData.displayName || '').trim() || userName;
-            }
-          } catch (_) {}
-        }
-
-        // 2. Generar código de seguridad OTP para permitir también el cambio directo en pantalla
-        const otpCode = generateOtpCode();
-        const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutos
-
-        const resetState = {
-          email: email,
-          code: String(otpCode).trim(),
-          expiresAt: expiresAt,
-          attemptsLeft: 3
-        };
-
-        // Guardar en almacenamiento de sesión y local para acceso inmediato sin problemas de permisos
+        // 1-4. El servidor (Cloud Function requestPasswordReset) genera el código de 5 dígitos,
+        //      el enlace oficial y envía el correo institucional. El código nunca llega al navegador.
         try {
-          sessionStorage.setItem('agebre_pwd_reset_' + email, JSON.stringify(resetState));
-          localStorage.setItem('agebre_pwd_reset_' + email, JSON.stringify(resetState));
-        } catch (_) {}
-
-        // También respaldar en Firestore con la cuenta de servicio institucional
-        const verifKey = 'reset_' + email.replace(/[^a-z0-9_-]/g, '_');
-        saveAdminVerificationRecord(verifKey, resetState).catch(() => {});
-
-        // 3. Generar enlace oficial de restablecimiento de contraseña en Firebase Auth (oobLink)
-        let resetLink = null;
-        let adminErr = null;
-        try {
-          const resLink = await generatePasswordResetLink(email);
-          resetLink = resLink?.oobLink || null;
-        } catch (err) {
-          adminErr = err;
-          console.warn('Aviso al generar enlace oficial con cuenta de servicio:', err);
-        }
-
-        // Si el correo no existe en el sistema, avisar claramente
-        if (adminErr && (adminErr.message.includes('No se encontró') || adminErr.message.includes('EMAIL_NOT_FOUND') || adminErr.message.includes('USER_NOT_FOUND'))) {
-          if (forgotError) forgotError.textContent = 'No se encontró ninguna cuenta registrada en la plataforma con este correo institucional.';
+          await requestPasswordResetCode(email);
+        } catch (reqErr) {
+          const reqCode = String(reqErr?.code || '');
+          if (!reqErr.generic && (reqCode === 'functions/not-found' || reqCode === 'functions/invalid-argument' || reqCode === 'functions/resource-exhausted')) {
+            if (forgotError) forgotError.textContent = reqErr.message;
+            return;
+          }
+          // Respaldo: si las Cloud Functions no responden, usar el correo nativo de Firebase
+          console.warn('Aviso: recuperación por Cloud Function no disponible, se usa el correo nativo de Firebase:', reqErr);
+          await sendPasswordResetEmail(auth, email);
+          if (forgotSuccess) {
+            forgotSuccess.innerHTML = `
+              <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:14px;margin-top:14px;color:#166534;font-size:13px;line-height:1.5;">
+                <strong>✉️ Enlace de recuperación enviado.</strong><br>
+                Revisa el correo <strong>${email}</strong> (también la carpeta de spam) y sigue el enlace para definir tu nueva contraseña.
+              </div>`;
+          }
           return;
         }
-
-        // Fallback: si no se generó el oobLink por error de token, disparar sendPasswordResetEmail nativo de Firebase
-        if (!resetLink) {
-          try {
-            await sendPasswordResetEmail(auth, email);
-          } catch (fbErr) {
-            console.warn('Aviso en fallback Firebase reset email:', fbErr);
-          }
-        }
-
-        // 4. Despachar correo institucional oficial vía Google Apps Script Webhook
-        const mailActionUrl = resetLink || (window.location.origin || 'https://sistematizacion-fichas.firebaseapp.com');
-        const mailActionText = resetLink ? 'Restablecer mi Contraseña' : 'Acceder a la Plataforma';
-        const mailMessage = resetLink
-          ? `Has solicitado restablecer tu contraseña para ingresar a la plataforma de <strong>Sistematización de Fichas de Monitoreo 2026</strong> de la UGEL 03.<br><br>
-             Puedes elegir cualquiera de estas 2 opciones para recuperar tu acceso:<br><br>
-             <strong>Opción 1 (Recomendada):</strong> Haz clic en el siguiente botón oficial para definir tu nueva clave de acceso:<br><br>
-             <div style="background:#F8FAFC;border:2px dashed #2563EB;border-radius:10px;padding:12px 24px;text-align:center;margin:16px 0;">
-               <span style="font-family:monospace;font-size:28px;font-weight:800;letter-spacing:6px;color:#12294D;display:block;">${otpCode}</span>
-               <span style="display:block;font-size:11px;color:#64748B;font-weight:600;margin-top:4px;">CÓDIGO DE CONFIRMACIÓN DIRECTO (15 MINUTOS)</span>
-             </div>
-             <strong>Opción 2:</strong> O si prefieres cambiarla aquí mismo sin salir del sistema, introduce el código de 5 dígitos anterior en la pantalla de recuperación.`
-          : `Has solicitado restablecer tu contraseña. Tu código de seguridad institucional es: <strong>${otpCode}</strong>. Ingrésalo en la pantalla de recuperación para asignar tu nueva clave.`;
-
-        await sendSecurityNotificationEmail({
-          to: email,
-          nombre: userName,
-          subject: 'Restablecer contraseña de acceso - AGEBRE UGEL 03',
-          title: 'Recuperación de Contraseña Institucional',
-          message: mailMessage,
-          actionUrl: mailActionUrl,
-          actionText: mailActionText
-        });
 
         // 5. Mostrar confirmación visual en pantalla con opción para ingresar código directo
         if (forgotSuccess) {
@@ -1229,51 +1165,8 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
               btnSubmitDirect.innerHTML = '<span>⏳</span> Actualizando contraseña...';
 
               try {
-                // 1. Obtener la solicitud activa de restablecimiento (almacenamiento local de sesión o Firestore con cuenta de servicio)
-                let vData = null;
-                try {
-                  const rawLocal = sessionStorage.getItem('agebre_pwd_reset_' + email) ||
-                                   localStorage.getItem('agebre_pwd_reset_' + email);
-                  if (rawLocal) {
-                    vData = JSON.parse(rawLocal);
-                  }
-                } catch (_) {}
-
-                if (!vData) {
-                  const verifKey = 'reset_' + email.replace(/[^a-z0-9_-]/g, '_');
-                  try {
-                    vData = await getAdminVerificationRecord(verifKey);
-                  } catch (_) {}
-                }
-
-                if (!vData) {
-                  throw new Error('No se encontró una solicitud activa de restablecimiento para este correo. Por favor solicita un nuevo código.');
-                }
-                if (vData.expiresAt && Date.now() > vData.expiresAt) {
-                  throw new Error('El código ha expirado. Por favor solicita un nuevo enlace o código de recuperación.');
-                }
-                if (String(vData.code).trim() !== String(codeInp).trim()) {
-                  vData.attemptsLeft = Math.max(0, (vData.attemptsLeft || 3) - 1);
-                  try {
-                    sessionStorage.setItem('agebre_pwd_reset_' + email, JSON.stringify(vData));
-                    localStorage.setItem('agebre_pwd_reset_' + email, JSON.stringify(vData));
-                  } catch (_) {}
-                  if (vData.attemptsLeft <= 0) {
-                    throw new Error('Has superado el número de intentos permitidos. Por favor solicita un nuevo código.');
-                  }
-                  throw new Error(`El código de 5 dígitos es incorrecto. Te quedan ${vData.attemptsLeft} intento(s).`);
-                }
-
-                // 2. Restablecer contraseña directamente en Firebase Auth
-                await adminDirectResetPassword({ email: email, newPassword: newPass });
-
-                // 3. Limpiar almacenamiento local y registrar completado
-                try {
-                  sessionStorage.removeItem('agebre_pwd_reset_' + email);
-                  localStorage.removeItem('agebre_pwd_reset_' + email);
-                } catch (_) {}
-                const verifKey = 'reset_' + email.replace(/[^a-z0-9_-]/g, '_');
-                saveAdminVerificationRecord(verifKey, { estado: 'completado', completadoEn: Date.now() }).catch(() => {});
+                // Validar el código y cambiar la contraseña en el servidor (Cloud Function confirmPasswordReset)
+                await confirmPasswordResetCode({ email: email, code: codeInp, newPassword: newPass });
 
                 if (msgEl) {
                   msgEl.style.color = 'var(--ok)';
@@ -1345,7 +1238,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
               userRoleDoc = parsedDoc;
             }
           }
-        } catch (_) {}
+        } catch (_) { }
         if (!userRoleDoc) {
           userRoleDoc = await getUserRoleDoc(user.uid, firestoreDb);
         }
@@ -1376,7 +1269,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
         try {
           sessionStorage.removeItem('agebre_active_otp');
           sessionStorage.removeItem('agebre_pending_reg_' + userEmail);
-        } catch (_) {}
+        } catch (_) { }
 
         // Ocultar pantallas de login/OTP y asegurar visibilidad de la aplicación
         if (verifyOtpSection) verifyOtpSection.style.display = 'none';
@@ -1402,7 +1295,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
               sessionStorage.removeItem('agebre_active_otp');
             }
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const isOtpPending = Boolean(
@@ -1431,7 +1324,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
           activeOtpState = currentOtp;
           try {
             sessionStorage.setItem('agebre_active_otp', JSON.stringify(currentOtp));
-          } catch (_) {}
+          } catch (_) { }
 
           sendOtpEmail({
             firestoreDb,
@@ -1457,7 +1350,7 @@ export function setupAuthListeners(auth, firestoreDb, { onLogin, onLogout }) {
       activeOtpState = null;
       try {
         sessionStorage.removeItem('agebre_active_otp');
-      } catch (_) {}
+      } catch (_) { }
       const loginError = document.getElementById('loginError');
       if (loginError) loginError.textContent = '';
       const loginScreenEl = document.getElementById('loginScreen');

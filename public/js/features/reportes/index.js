@@ -1,4 +1,4 @@
-﻿/* =========================================================================
+/* =========================================================================
    features/reportes/index.js — Orquestador central de Reportes y Consolidado
    UGEL 03 · AGEBRE · Fase 2 Reorganización
    ========================================================================= */
@@ -12,8 +12,9 @@ import {
   normalizeReiNumber,
   downloadCsv,
   showToast,
-  isFichaActiva
-} from '../../core/utils/index.js';
+  isFichaActiva,
+  isColegioConvenioOParroquial
+} from '../../core/utils/index.js?v=20261215_v2';
 import { isFichaTypeInUserScope, getScopedColegios, getUserAssignedReis } from '../../core/user-scope.js?v=20261119_v14';
 import {
   setAppState,
@@ -133,7 +134,7 @@ import {
   setCurrentReportFt,
   currentPendingActiveTab,
   setCurrentPendingActiveTab
-} from './filters.js?v=20261119_v14';
+} from './filters.js?v=20261215_v2';
 
 import {
   renderDistributionChartHtml,
@@ -159,9 +160,9 @@ import {
   exportConsolidadoReportPdf,
   exportarMatrizSeguimiento,
   exportarTableroEBRCompleto
-} from './export.js';
+} from './export.js?v=20261215_v2';
 
-export * from './filters.js?v=20261119_v14';
+export * from './filters.js?v=20261215_v2';
 export * from './kpis.js';
 export * from './item-report.js';
 export * from './table.js?v=20261110_v1';
@@ -923,6 +924,9 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       });
     }
 
+    const isEbrOrEbeGestion = Boolean(ft && (isFichaEbrGestionEscolar(ft) || isFichaCebeGestion(ft) || isFichaPriteGestion(ft)));
+    const excluirConvenioActivo = isEbrOrEbeGestion && Boolean(filtrosReporte.excluirConvenio);
+
     // 3. Identificar colegios que han sido ejecutados (tienen al menos una ficha registrada)
     const executedColIds = new Set();
     const executedExtraKeys = new Set();
@@ -957,6 +961,13 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
         executedExtraKeys.add(rawKey);
       }
     });
+
+    if (excluirConvenioActivo) {
+      targetColegios = targetColegios.filter(c => {
+        if (!isColegioConvenioOParroquial(c)) return true;
+        return Boolean(c.id && executedColIds.has(c.id));
+      });
+    }
 
     const numEjecutadas = executedColIds.size + executedExtraKeys.size;
     const iesEjecutadas = Math.max(numEjecutadas, instCount);
@@ -1075,6 +1086,9 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
           const regCount = uniqueSubIds.size;
 
           if (regCount < targetCount) {
+            if (excluirConvenioActivo && isColegioConvenioOParroquial(c)) {
+              return;
+            }
             allPendingItems.push({
               colId,
               colNombre,
@@ -1202,6 +1216,14 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
               </div>
               <div class="comparativaHeadBadges">
                 ${jecGestionBtnHtml}
+                ${isEbrOrEbeGestion ? `
+                  <button type="button" id="btnToggleExcluirConvenio"
+                    class="btn small ${filtrosReporte.excluirConvenio ? 'primary' : 'secondary'}"
+                    style="font-size:11.5px;padding:4px 10px;font-weight:700;${filtrosReporte.excluirConvenio ? 'background:#0f766e;border-color:#0f766e;color:#fff;' : ''}"
+                    title="Activar/desactivar exclusión de IEs de Convenio con Sector Educación, Parroquial o Pública de gestión privada sin monitoreo en esta ficha">
+                    ${filtrosReporte.excluirConvenio ? '✓ Convenio/Parroquial excluidos' : '🏫 Excluir Convenio / Parroquial'}
+                  </button>
+                ` : ''}
                 <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700" title="${iesEjecutadas} instituciones educativas monitoreadas">${iesEjecutadas} Monitoreadas (${statsList.length} Fichas)</span>
                 <span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-weight:700">${allPendingItems.length} Pendientes</span>
                 <button type="button" id="btnExportPendientesExcel" class="btn secondary small btnExportExcelTop" title="Exportar lista de pendientes a Excel (.xlsx)">
@@ -1547,6 +1569,22 @@ function attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, nav
   });
 
   // Botón LIMPIAR REGISTRO (solo admin)
+  const btnToggleConvenio = host.querySelector('#btnToggleExcluirConvenio');
+  if (btnToggleConvenio) {
+    btnToggleConvenio.addEventListener('click', (e) => {
+      e.preventDefault();
+      const nextVal = !Boolean(filtrosReporte.excluirConvenio);
+      syncFiltersState({ excluirConvenio: nextVal });
+      syncReportesUrl(filtrosReporte);
+      showToast(nextVal
+        ? '✓ Colegios de Convenio / Parroquial sin monitoreo excluidos de pendientes.'
+        : 'Mostrando todos los colegios (incluye Convenio / Parroquial).');
+      const prevScrollY = window.scrollY;
+      renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, user);
+      window.scrollTo(0, prevScrollY);
+    });
+  }
+
   const btnLimpiarReg = host.querySelector('#btnOpenLimpiarRegistrosModal');
   if (btnLimpiarReg) {
     btnLimpiarReg.addEventListener('click', (e) => {

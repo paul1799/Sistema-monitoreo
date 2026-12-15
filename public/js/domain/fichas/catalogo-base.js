@@ -746,6 +746,129 @@ export const PLANTILLAS_BASE_OFICIALES = {
     },
     version: '2026.1',
     esBorrador: false
+  },
+
+  // 9. MONITOREO EN CASCADA EBR — Acompañamiento del directivo al docente (RM N° 501-2025-MINEDU)
+  // Nota: el nombre evita a propósito la palabra "directivo" para no activar las
+  // heurísticas de ft_directivo (síntesis A–F, compromisos del director) en form-render/save.
+  ft_cascada_ebr: {
+    id: 'ft_cascada_ebr',
+    nombre: 'Ficha de Monitoreo en Cascada EBR - Observación del acompañamiento al docente (RM N° 501-2025-MINEDU)',
+    nombreCorto: 'Monitoreo en Cascada EBR',
+    descripcion: 'Observación de acompañamiento del equipo de dirección al docente en el marco de la RM N° 501-2025-MINEDU. Escala: 1 = No cumple con el ítem · 2 = Cumple parcialmente el ítem · 3 = Cumple con el ítem.',
+    icono: '🔁',
+    color: '#0F766E',
+    modalidad: 'EBR',
+    tipoRespuesta: 'escala_1_3',
+    regla_nivel: 'porcentaje',
+    tieneVisitas: false,
+    tipoVisitas: 'mismos_items',
+    visitas: [],
+    extras: [
+      { id: 'ex_hora_inicio', label: 'Hora de inicio', tipo: 'texto', required: false },
+      { id: 'ex_hora_fin', label: 'Hora de fin', tipo: 'texto', required: false }
+    ],
+    secciones: [
+      {
+        num: 'ASPECTO 1',
+        nombre: 'PLANIFICACIÓN DE MONITOREO',
+        items: [
+          { id: 'cas_1', num: 1, texto: 'Cuenta con su plan de monitoreo (docentes y coordinadores), cronograma actualizado con las fichas e instrumentos aplicados del primer momento.', evidencia: 'Evidencias sugeridas: Carpeta pedagógica' },
+          { id: 'cas_2', num: 2, texto: 'Presenta la sistematización del monitoreo realizado durante el primer momento.', evidencia: 'Evidencias sugeridas: Matriz de sistematización' },
+          { id: 'cas_3', num: 3, texto: 'Cuenta con un planificador de acciones formativas a ejecutar a partir de las necesidades identificadas en el primer monitoreo.', evidencia: 'Evidencias sugeridas: Planificador / Plan de capacitación' },
+          { id: 'cas_4', num: 4, texto: 'Acompaña a los docentes durante la realización de los colegiados.', evidencia: 'Evidencias sugeridas: Planificador, actas' },
+          { id: 'cas_5', num: 5, texto: 'Se ha ejecutado durante la semana de gestión, asistencias técnicas a los docentes sobre planificación u otros temas pedagógicos.', evidencia: 'Evidencias sugeridas: Actas' },
+          { id: 'cas_6', num: 6, texto: 'Verifica la estructura de la sesión de aprendizaje del docente a observar.', evidencia: 'Evidencias sugeridas: Sesión de aprendizaje' },
+          { id: 'cas_7', num: 7, texto: 'Brinda retroalimentación sobre la planificación de la sesión de aprendizaje a observar.', evidencia: 'Evidencias sugeridas: Sesión de aprendizaje' }
+        ]
+      },
+      {
+        num: 'ASPECTO 2',
+        nombre: 'ACOMPAÑAMIENTO PEDAGÓGICO',
+        items: [
+          { id: 'cas_8', num: 8, texto: 'Utiliza las rúbricas de observación de aula para el monitoreo y acompañamiento al docente.', evidencia: 'Evidencias: Instrumentos para el recojo de información (rúbrica, cuaderno de campo, matriz de diálogo reflexivo)' },
+          { id: 'cas_9', num: 9, texto: 'Registra las evidencias de la práctica docente en relación a los propósitos planteados en la sesión de aprendizaje y para verificar el involucramiento de los estudiantes, relaciones entre docente estudiante y entre pares, así como la retroalimentación realizadas por el docente y el manejo del comportamiento durante el desarrollo de la sesión.', evidencia: 'Evidencias: Registro de las evidencias, cuaderno de campo' },
+          { id: 'cas_10', num: 10, texto: 'Genera las condiciones para realizar el diálogo reflexivo con el docente (espacio, horario, preguntas, repreguntas, y/o ejemplos) priorizando las relacionadas con la promoción del pensamiento crítico y razonamiento.', evidencia: 'Evidencias: Observación del acompañamiento' },
+          { id: 'cas_11', num: 11, texto: 'Durante el acompañamiento, formula preguntas y/o repreguntas para la reflexión en base a las evidencias obtenidas.', evidencia: 'Evidencias: Registro de las evidencias con formulación de preguntas' },
+          { id: 'cas_12', num: 12, texto: 'Promueve la reflexión del docente sobre su práctica, en el marco del CNEB y/o herramientas pedagógicas del nivel brindadas por el MINEDU.', evidencia: 'Evidencias: Observación de la asesoría' },
+          { id: 'cas_13', num: 13, texto: 'Comparte material de lectura u otros recursos (videos, links, fotocopias de libros, etc.) que permitan fortalecer los desempeños docentes.', evidencia: 'Evidencias: Observación de la asesoría' },
+          { id: 'cas_14', num: 14, texto: 'Establecen acuerdos y compromisos de mejora a partir de la reflexión sobre la práctica pedagógica.', evidencia: 'Evidencias: Observación de la asesoría' }
+        ]
+      }
+    ],
+    tablas: [
+      {
+        id: 'tbl_cascada_directivos',
+        titulo: 'Datos del Director(a) y/o Subdirector(a)',
+        descripcion: 'Equipo de dirección que realiza el acompañamiento al docente (D) Director · (SD) Subdirector',
+        nombreColumnaCategoria: 'Cargo',
+        columnas: [
+          { id: 'c_nombres', nombre: 'Nombres completos', tipo: 'texto' },
+          { id: 'c_apellidos', nombre: 'Apellidos completos', tipo: 'texto' },
+          { id: 'c_doc', nombre: 'Documento de identidad', tipo: 'texto' },
+          { id: 'c_tel', nombre: 'Teléfono', tipo: 'texto' },
+          { id: 'c_correo', nombre: 'Correo electrónico', tipo: 'texto' }
+        ],
+        filas: [
+          { id: 'f_dir', etiqueta: 'Director(a) (D)' },
+          { id: 'f_sub', etiqueta: 'Subdirector(a) (SD)' }
+        ]
+      },
+      {
+        id: 'tbl_cascada_especialista',
+        titulo: 'Datos del especialista',
+        descripcion: 'La fecha de aplicación se registra en "Fecha" y las horas en "Hora de inicio" / "Hora de fin".',
+        nombreColumnaCategoria: 'Rol',
+        columnas: [
+          { id: 'c_nombres', nombre: 'Nombres completos', tipo: 'texto' },
+          { id: 'c_apellidos', nombre: 'Apellidos completos', tipo: 'texto' },
+          { id: 'c_doc', nombre: 'Documento de identidad', tipo: 'texto' },
+          { id: 'c_cel', nombre: 'Celular', tipo: 'texto' }
+        ],
+        filas: [
+          { id: 'f_esp', etiqueta: 'Especialista' }
+        ]
+      },
+      {
+        id: 'tbl_cascada_docente',
+        titulo: 'Datos del docente observado',
+        nombreColumnaCategoria: 'Rol',
+        columnas: [
+          { id: 'c_nombres', nombre: 'Nombres completos', tipo: 'texto' },
+          { id: 'c_apellidos', nombre: 'Apellidos completos', tipo: 'texto' },
+          { id: 'c_doc', nombre: 'Documento de identidad', tipo: 'texto' },
+          { id: 'c_grado', nombre: 'Grado/Sección', tipo: 'texto' },
+          { id: 'c_condicion', nombre: 'Condición', tipo: 'texto' },
+          { id: 'c_area', nombre: 'Área', tipo: 'texto' },
+          { id: 'c_titulo', nombre: 'Título de la sesión y/o proyecto', tipo: 'area' }
+        ],
+        filas: [
+          { id: 'f_doc', etiqueta: 'Docente observado' }
+        ]
+      },
+      {
+        id: 'tbl_cascada_cierre',
+        titulo: 'Observaciones, recomendaciones y compromisos',
+        descripcion: 'Completar al cierre del acompañamiento.',
+        nombreColumnaCategoria: 'Registro',
+        columnas: [
+          { id: 'c_obs', nombre: 'Observaciones', tipo: 'area' },
+          { id: 'c_rec', nombre: 'Recomendaciones', tipo: 'area' },
+          { id: 'c_comp', nombre: 'Compromisos', tipo: 'area' }
+        ],
+        filas: [
+          { id: 'f_cierre', etiqueta: 'Acompañamiento' }
+        ]
+      }
+    ],
+    compromisos: {
+      habilitado: true,
+      director: true,
+      especialista: true,
+      filasPorVisita: 3
+    },
+    version: '2026.1',
+    esBorrador: false
   }
 };
 
