@@ -55,6 +55,7 @@ export async function exportarMatrizSeguimiento({
   const exportedSheetNames = [];
   let hasJecSheet = false;
   let jecItemsList = null;
+  const jecDocentePorVisita = { 2: [], 3: [] };
 
   // ─── 1. Generar cada hoja de datos según la ficha correspondiente ───
   const NOMBRE_MOMENTO_JEC = { 1: '1ER MOMENTO', 2: '2DO MOMENTO', 3: '3ER MOMENTO' };
@@ -106,6 +107,7 @@ export async function exportarMatrizSeguimiento({
         // La hoja "MONITOREO DOCENTE JEC" solo aplica al 2do y 3er momento (el 1er no registra docentes)
         if (grupo.momento !== 1) {
           jecItemsList = (jecItemsList || []).concat(grupo.items);
+          jecDocentePorVisita[grupo.momento === 3 ? 3 : 2].push(...grupo.items);
         }
       } else {
         _construirHojaMatriz(ws, config, grupo.items, state);
@@ -114,12 +116,24 @@ export async function exportarMatrizSeguimiento({
   }
 
   // ─── 2. Si es Ficha JEC, agregar la hoja complementaria "MONITOREO DOCENTE JEC" ───
+  // Una hoja por monitoreo: el 2do momento registra el 1er y 2do monitoreo docente;
+  // el 3er momento registra únicamente el 3er monitoreo (salida).
   if (hasJecSheet && jecItemsList && jecItemsList.length > 0) {
-    const wsDoc = workbook.addWorksheet('MONITOREO DOCENTE JEC', {
-      views: [{ state: 'frozen', xSplit: 0, ySplit: 2, zoomScale: 85 }]
+    const hojasDocente = [];
+    if (jecDocentePorVisita[2].length > 0) {
+      hojasDocente.push({ nombre: 'MONITOREO DOCENTE 1ER MOM JEC', items: jecDocentePorVisita[2], monitoreo: 1 });
+      hojasDocente.push({ nombre: 'MONITOREO DOCENTE 2DO MOM JEC', items: jecDocentePorVisita[2], monitoreo: 2 });
+    }
+    if (jecDocentePorVisita[3].length > 0) {
+      hojasDocente.push({ nombre: 'MONITOREO DOCENTE 3ER MOM JEC', items: jecDocentePorVisita[3], monitoreo: 3 });
+    }
+    hojasDocente.forEach(h => {
+      const wsDoc = workbook.addWorksheet(h.nombre, {
+        views: [{ state: 'frozen', xSplit: 0, ySplit: 2, zoomScale: 85 }]
+      });
+      exportedSheetNames.push(h.nombre);
+      _construirHojaMonitoreoDocente(wsDoc, h.items, state, h.monitoreo);
     });
-    exportedSheetNames.push('MONITOREO DOCENTE JEC');
-    _construirHojaMonitoreoDocente(wsDoc, jecItemsList, state);
   }
 
   // ─── 3. Crear Hoja Oculta "Listas" al final y con state: 'hidden' ───

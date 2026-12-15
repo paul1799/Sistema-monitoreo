@@ -4,7 +4,40 @@
    ========================================================================= */
 
 import { BORDER_THIN, BORDER_THIN_BLACK, styleMergedRange, colToLetter } from './estilos.js';
-import { formatDateOnlyForExcel, _normRei, _buscarEnExtras, setSafeCellValue } from './format-helpers.js';
+import { formatDateOnlyForExcel, _normRei, _buscarEnExtras, setSafeCellValue, _obtenerValorDatoGeneral } from './format-helpers.js';
+import { getSubmissionVisitaNum } from '../calc/detectors.js';
+
+const _vacio = (v) => v === undefined || v === null || v === '';
+const _num = (v) => (_vacio(v) || isNaN(Number(v))) ? '' : Number(v);
+
+/** Fila de docentes de un momento: une el formato del formulario (docentes.momentoN) con el resumen docentes_monitoreo.mN */
+function _datosDocenteMomento(s, n) {
+  const key = `momento${n}`;
+  const docData = s.docentes && typeof s.docentes === 'object' ? s.docentes : (s.docentesMonitoreo || {});
+  let prim = docData[key] || (s.docentesMonitoreo && s.docentesMonitoreo[key]) || docData[`m${n}`];
+  if (Array.isArray(prim)) prim = prim.find(r => r && r.nivel === 'Secundaria') || prim[0];
+  prim = prim || {};
+  const compRaw = (s.docentes_monitoreo && s.docentes_monitoreo[`m${n}`]) || {};
+  // El resumen guarda 0 cuando el campo estaba vacío: solo se usa si trae un total real
+  const comp = Number(compRaw.total_docentes) > 0 ? compRaw : {};
+
+  const total = _num(!_vacio(prim.total) ? prim.total : (!_vacio(prim.total_docentes) ? prim.total_docentes : comp.total_docentes));
+  const monit = _num(!_vacio(prim.monitoreados) ? prim.monitoreados : (!_vacio(prim.docentes_monitoreados) ? prim.docentes_monitoreados : comp.docentes_monitoreados));
+  const usarComp = Object.keys(comp).length > 0;
+  const rubricas = {};
+  ['R1', 'R2', 'R3', 'R4', 'R5'].forEach(rk => {
+    const rPrim = prim[rk] || prim[rk.toLowerCase()];
+    const rComp = comp[rk.toLowerCase()];
+    rubricas[rk] = [0, 1, 2, 3].map(i => {
+      let v = '';
+      if (Array.isArray(rPrim)) v = rPrim[i];
+      else if (rPrim && typeof rPrim === 'object') v = rPrim[`c${i + 1}`] ?? rPrim[i];
+      if (_vacio(v) && rComp && usarComp) v = rComp[`c${i + 1}`];
+      return _num(v);
+    });
+  });
+  return { total, monitoreados: monit, rubricas };
+}
 
 /**
  * Construye la hoja complementaria "MONITOREO DOCENTE JEC"
@@ -15,7 +48,7 @@ import { formatDateOnlyForExcel, _normRei, _buscarEnExtras, setSafeCellValue } f
  * @param {Array} itemsList - Lista de registros
  * @param {Object} state - Estado global
  */
-export function _construirHojaMonitoreoDocente(ws, itemsList, state) {
+export function _construirHojaMonitoreoDocente(ws, itemsList, state, soloMonitoreo = null) {
   ws.getRow(1).height = 28;
   ws.getRow(2).height = 24;
 
@@ -132,29 +165,27 @@ export function _construirHojaMonitoreoDocente(ws, itemsList, state) {
     let pctInicio = _buscarEnExtras(s, ['porcentaje de avance del monitoreo de inicio', 'avance inicio', 'porcentaje inicio']);
     let pctDiag = _buscarEnExtras(s, ['porcentaje de avance del monitoreo de diagnóstico', 'avance diagnostico', 'porcentaje diagnostico']);
 
-    // Extraer datos de monitoreo docente
-    const docData = s.docentes || s.docentes_monitoreo || s.docentesMonitoreo || {};
-    const momentos = [
-      { key: 'momento1', label: '1er Monitoreo (Inicio)' },
-      { key: 'momento2', label: '2do Monitoreo (Proceso)' }
-    ];
+    // Momentos de monitoreo docente según la visita de la ficha:
+    // 2do momento registra 1er y 2do monitoreo; 3er momento registra solo el 3er monitoreo (salida)
+    const ETIQ_MONITOREO = { 1: '1er Monitoreo (Inicio)', 2: '2do Monitoreo (Proceso)', 3: '3er Monitoreo (Salida)' };
+    const visitaFicha = Number(getSubmissionVisitaNum(s)) || 2;
+    let momentos = visitaFicha === 3
+      ? [{ n: 3, label: ETIQ_MONITOREO[3] }]
+      : [{ n: 1, label: ETIQ_MONITOREO[1] }, { n: 2, label: ETIQ_MONITOREO[2] }];
+    // Hoja dedicada a un solo monitoreo (1er, 2do o 3er)
+    if (soloMonitoreo) momentos = [{ n: soloMonitoreo, label: ETIQ_MONITOREO[soloMonitoreo] }];
+
+    // Cantidad de docentes de la IE (Datos Generales) como respaldo del total
+    const docentesIe = _num(_obtenerValorDatoGeneral(s, 'docentes', state));
 
     momentos.forEach((mObj) => {
       const row = ws.getRow(currentRow);
       row.height = 21;
 
-      // Obtener datos del momento
-      let mData = docData[mObj.key];
-      if (!mData && docData.m1 && mObj.key === 'momento1') mData = docData.m1;
-      if (!mData && docData.m2 && mObj.key === 'momento2') mData = docData.m2;
-      mData = mData || {};
-
-      const totDoc = mData.total !== undefined && mData.total !== '' ? Number(mData.total) : (mData.total_docentes !== undefined ? Number(mData.total_docentes) : '');
-      const monDoc = mData.monitoreados !== undefined && mData.monitoreados !== '' ? Number(mData.monitoreados) : (mData.docentes_monitoreados !== undefined ? Number(mData.docentes_monitoreados) : '');
-      let noMonDoc = mData.noMonitoreados !== undefined && mData.noMonitoreados !== '' ? Number(mData.noMonitoreados) : (mData.docentes_no_monitoreados !== undefined ? Number(mData.docentes_no_monitoreados) : '');
-      if (noMonDoc === '' && totDoc !== '' && monDoc !== '') {
-        noMonDoc = Math.max(0, totDoc - monDoc);
-      }
+      const mData = _datosDocenteMomento(s, mObj.n);
+      const totDoc = mData.total !== '' ? mData.total : docentesIe;
+      const monDoc = mData.monitoreados;
+      const noMonDoc = (totDoc !== '' && monDoc !== '') ? Math.max(0, totDoc - monDoc) : '';
 
       // Columnas 1-6
       setSafeCellValue(row.getCell(1), filaSeq, 'num', 'A');
@@ -200,15 +231,9 @@ export function _construirHojaMonitoreoDocente(ws, itemsList, state) {
       let rColIndex = 11;
 
       rubrosKeys.forEach(rKey => {
-        const lowerKey = rKey.toLowerCase();
-        const rVal = mData[rKey] || mData[lowerKey] || ['', '', '', ''];
+        const rVal = mData.rubricas[rKey] || ['', '', '', ''];
         [0, 1, 2, 3].forEach(lvlIdx => {
-          let lvlVal = '';
-          if (Array.isArray(rVal)) {
-            lvlVal = rVal[lvlIdx];
-          } else if (typeof rVal === 'object' && rVal !== null) {
-            lvlVal = rVal[`c${lvlIdx + 1}`] ?? rVal[lvlIdx];
-          }
+          const lvlVal = rVal[lvlIdx];
           const numLvl = (lvlVal !== null && lvlVal !== undefined && lvlVal !== '') ? Number(lvlVal) : '';
           const cell = row.getCell(rColIndex);
           setSafeCellValue(cell, (!isNaN(numLvl) && numLvl !== '') ? numLvl : '', `${rKey}_${lvlIdx}`, colToLetter(rColIndex));
