@@ -1,0 +1,40 @@
+/* =========================================================================
+   style.css — Orquestador de Estilos Desfragmentados (UGEL 03 / MINEDU)
+   =========================================================================
+   Este archivo es el punto de entrada maestro que orquesta y conecta todos
+   los estilos desfragmentados por vista, módulo y funcionalidad.
+   
+   La modularización permite auditorías rápidas, cambios quirúrgicos sin
+   efectos colaterales y pleno conocimiento de qué archivo y funcionalidad
+   utiliza cada regla de estilo.
+   
+   -------------------------------------------------------------------------
+   ÍNDICE DE ARCHIVOS DESFRAGMENTADOS Y MÓDULOS ASOCIADOS:
+   -------------------------------------------------------------------------
+   1. base-ui.css             -> Variables, layout, cabecera, navegación, paneles, tablas (index.html, ui.js, app.js)
+   2. auth-login.css          -> Pantalla de inicio de sesión institucional (auth.js, index.html)
+   3. modales.css             -> Ventanas modales, configuración de descargas y áreas de firma (ui.js, pdf-template.js)
+   4. concursos-escolares.css -> Concursos JEDPA, JFEN, ONEM, tarjetas de participantes (concursos.js, jedpa.js, jfen.js)
+   5. tablero-ebr.css         -> Ficha EBR Gestión Escolar Visitas 1 y 2, y Ficha Directivo (tablero-ebr.js, calcEngine.js)
+   6. plantillas-editor.css   -> Catálogo y editor interactivo de plantillas de ficha (plantillaEngine.js, ui.js)
+   7. cebe-gestion.css        -> Ficha de Gestión Escolar CEBE RM N° 501-2025 (cebe-gestion.js)
+   8. prite-gestion.css       -> Ficha de Gestión Escolar PRITE RM N° 501-2025 (prite-gestion.js)
+   9. directorio.css          -> Directorio institucional de directivos por IE (directorio.js)
+   10. jec-monitoreo.css      -> Ficha Monitoreo MSE JEC (jec-form.js)
+   11. reportes.css           -> Tableros estadísticos, acordeones por ítem y filtros unificados (reportes-datos.js)
+   12. responsive.css         -> Sistema responsivo multidispositivo para tablets, móviles y PC (Global)
+   ========================================================================= */
+
+@import './base-ui.css?v=20261119_v1';
+@import './auth-login.css?v=20261118_v4';
+@import './modales.css';
+@import './concursos-escolares.css';
+@import './tablero-ebr.css?v=20261016_v7';
+@import './plantillas-editor.css';
+@import './cebe-gestion.css';
+@import './prite-gestion.css';
+@import './directorio.css';
+@import './jec-monitoreo.css';
+@import './reportes.css?v=20261110_v4';
+@import './portal-modulos.css';
+@import './responsive.css?v=20261110_v3';

@@ -51,6 +51,8 @@ import {
   getDirectivosActivosForColegio
 } from '../../directorio.js';
 import { cleanTextCode } from '../../directorio/helpers.js';
+import { autocompletarTablasDirectivos, autocompletarTablasEspecialista, filasDinamicasDom, prepararSelectorDirectivos, prepararSelectorEspecialistas, aplicarSeleccionSelector } from './tablas-autocompletar.js';
+import { getConfigFilasDinamicas, esIdFilaDinamica, siguienteIdFilaDinamica, numeroFilaDinamica } from '../../domain/fichas/tablas-dinamicas.js';
 import { AI_SCAN_ENDPOINT } from '../../firebase-config.js';
 import { PLANTILLAS_BASE_OFICIALES } from '../../catalogo-plantillas-base.js';
 import { deduplicateTwinSubmissions } from '../../ui/consolidado.js';
@@ -1135,25 +1137,15 @@ export function renderDynamicForm({
   const submitLabel = editingSubmissionId ? 'Actualizar ficha' : 'Guardar ficha';
 
   // Tablas cuantitativas especializadas si la ficha las tiene configuradas
-  const tablasHtml = (Array.isArray(ft.tablas) && ft.tablas.length > 0 && !isRubricasAula) ? (
-    '<div class="panel">' +
-    '<div class="sectionHeaderTitle">TABLAS CUANTITATIVAS ESPECIALIZADAS</div>' +
-    ft.tablas.map((tbl, ti) => {
-      const omitirCategoria = tbl.tipo === 'vacia' || tbl.sinColumnaCategoria === true || (tbl.id && String(tbl.id).startsWith('tbl_custom_') && tbl.sinColumnaCategoria !== false);
-      const rows = (tbl.filas && tbl.filas.length > 0) ? tbl.filas : [{ etiqueta: 'Fila 1' }, { etiqueta: 'Fila 2' }];
-      return '<div class="customTableContainer" style="margin-bottom:18px">' +
-        '<div style="font-weight:700;font-size:13px;color:var(--navy-900);margin-bottom:4px">' + esc(tbl.titulo || 'Tabla') + '</div>' +
-        (tbl.descripcion ? '<div style="font-size:11.5px;color:var(--text-600);margin-bottom:8px">' + esc(tbl.descripcion) + '</div>' : '') +
-        '<div style="overflow-x:auto">' +
-        '<table class="previewCustomTable" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px">' +
-        '<thead><tr>' +
-        (!omitirCategoria ? '<th style="border:1px solid #1E293B;padding:7px 10px;background:#0B192C;color:#FFFFFF;text-align:left;font-weight:700;font-size:12px">' + esc(tbl.nombreColumnaCategoria || 'Fila / Categoría') + '</th>' : '') +
-        (tbl.columnas || []).map(col => '<th style="border:1px solid #1E293B;padding:7px 10px;background:#0B192C;color:#FFFFFF;text-align:center;font-weight:700;font-size:12px">' + esc(col.nombre) + '</th>').join('') +
-        '</tr></thead>' +
-        '<tbody>' +
-        rows.map((r, ri) => {
+  // (opt-in: las tablas con ubicacion === 'final' se renderizan después de los ítems)
+  const omitirCategoriaTabla = (tbl) => tbl.tipo === 'vacia' || tbl.sinColumnaCategoria === true || (tbl.id && String(tbl.id).startsWith('tbl_custom_') && tbl.sinColumnaCategoria !== false);
+  // Fila de tabla especializada. cfgDin (opt-in `filasDinamicas`) agrega atributos y columna de acción.
+  const renderFilaTablaHtml = (tbl, ti, r, ri, omitirCategoria, cfgDin = null) => {
           const fId = r.id || ('f_' + ri);
-          return '<tr>' +
+          const esDinamica = cfgDin ? esIdFilaDinamica(cfgDin, fId) : false;
+          return (cfgDin
+              ? '<tr data-tabla-id="' + esc(String(tbl.id || ti)) + '" data-fila-id="' + esc(fId) + '"' + (esDinamica ? ' data-fila-dinamica="1"' : '') + '>'
+              : '<tr>') +
             (!omitirCategoria ? '<td style="border:1px solid var(--line);padding:6px 8px;font-weight:600;color:var(--text-700)">' + esc(r.etiqueta) + '</td>' : '') +
             (tbl.columnas || []).map((col, ci) => {
               const cId = col.id || ('c_' + ci);
@@ -1161,7 +1153,15 @@ export function renderDynamicForm({
               const isFirstCol = ci === 0 && omitirCategoria;
               const defaultVal = isFirstCol ? (r.etiqueta || '') : '';
               const isArea = col.tipo === 'area' || col.tipo === 'textarea' || col.tipo === 'texto_largo';
-              const inputHtml = isArea
+              const isSelectCol = col.tipo === 'select' && Array.isArray(col.opciones);
+              const inputHtml = isSelectCol
+                ? '<select name="' + inpName + '" ' +
+                  'data-tabla-id="' + (tbl.id || ti) + '" data-fila-id="' + fId + '" data-col-id="' + cId + '" ' +
+                  'style="width:100%;border:1px solid var(--line);border-radius:4px;padding:4px 6px;font-size:12px;background:#FFFFFF">' +
+                  '<option value="">Seleccionar...</option>' +
+                  col.opciones.map(op => '<option value="' + esc(op) + '">' + esc(op) + '</option>').join('') +
+                  '</select>'
+                : isArea
                 ? '<textarea name="' + inpName + '" ' +
                   'data-tabla-id="' + (tbl.id || ti) + '" data-fila-id="' + fId + '" data-col-id="' + cId + '" ' +
                   'placeholder="Escribir detalle..." rows="3" ' +
@@ -1174,15 +1174,61 @@ export function renderDynamicForm({
                   'style="width:100%;border:1px solid var(--line);border-radius:4px;padding:4px 6px;font-size:12px;text-align:' + (col.tipo === 'numero' ? 'center' : 'left') + ';font-weight:' + (isFirstCol ? '600' : 'normal') + '">';
               return '<td style="border:1px solid var(--line);padding:4px;text-align:center">' + inputHtml + '</td>';
             }).join('') +
+            (cfgDin
+              ? '<td style="border:1px solid var(--line);padding:4px;text-align:center;width:36px">' +
+                (esDinamica ? '<button type="button" data-tabla-accion="quitar-fila" title="Quitar fila" aria-label="Quitar fila" style="border:none;background:#FEE2E2;color:#B91C1C;border-radius:4px;width:26px;height:26px;cursor:pointer;font-weight:700;font-size:13px;line-height:1">✕</button>' : '') +
+                '</td>'
+              : '') +
             '</tr>';
-        }).join('') +
+  };
+  const renderTablaEspecializadaHtml = (tbl, ti, opts = {}) => {
+      const omitirCategoria = omitirCategoriaTabla(tbl);
+      const cfgDin = getConfigFilasDinamicas(tbl);
+      const rows = (tbl.filas && tbl.filas.length > 0) ? tbl.filas : [{ etiqueta: 'Fila 1' }, { etiqueta: 'Fila 2' }];
+      return '<div class="customTableContainer" style="margin-bottom:18px">' +
+        (!opts.omitirTitulo ? '<div style="font-weight:700;font-size:13px;color:var(--navy-900);margin-bottom:4px">' + esc(tbl.titulo || 'Tabla') + '</div>' : '') +
+        (tbl.descripcion ? '<div style="font-size:11.5px;color:var(--text-600);margin-bottom:8px">' + esc(tbl.descripcion) + '</div>' : '') +
+        ((tbl.selector && tbl.autocompletar)
+          ? '<div class="field" style="max-width:560px;margin-bottom:10px">' +
+            '<label for="sel_tabla_' + esc(String(tbl.id || ti)) + '">' + esc(tbl.selector.etiqueta || 'Seleccionar') + '</label>' +
+            '<select id="sel_tabla_' + esc(String(tbl.id || ti)) + '" data-selector-tabla="' + esc(String(tbl.id || ti)) + '" data-selector-tipo="' + esc(tbl.autocompletar) + '">' +
+            '<option value="">' + esc(tbl.selector.placeholder || '— Seleccione —') + '</option>' +
+            '</select>' +
+            '<span class="helpText" data-selector-hint="' + esc(String(tbl.id || ti)) + '" style="display:block;margin-top:4px;font-size:11.5px">' +
+            (tbl.autocompletar === 'directivos_colegio' ? 'Seleccione primero la institución educativa.' : '') +
+            '</span>' +
+            '</div>'
+          : '') +
+        '<div style="overflow-x:auto">' +
+        '<table class="previewCustomTable" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px">' +
+        '<thead><tr>' +
+        (!omitirCategoria ? '<th style="border:1px solid #1E293B;padding:7px 10px;background:#0B192C;color:#FFFFFF;text-align:left;font-weight:700;font-size:12px">' + esc(tbl.nombreColumnaCategoria || 'Fila / Categoría') + '</th>' : '') +
+        (tbl.columnas || []).map(col => '<th style="border:1px solid #1E293B;padding:7px 10px;background:#0B192C;color:#FFFFFF;text-align:center;font-weight:700;font-size:12px">' + esc(col.nombre) + '</th>').join('') +
+        (cfgDin ? '<th style="border:1px solid #1E293B;padding:7px 4px;background:#0B192C;width:36px"></th>' : '') +
+        '</tr></thead>' +
+        (cfgDin ? '<tbody data-tabla-body="' + esc(String(tbl.id || ti)) + '">' : '<tbody>') +
+        rows.map((r, ri) => renderFilaTablaHtml(tbl, ti, r, ri, omitirCategoria, cfgDin)).join('') +
         '</tbody>' +
         '</table>' +
+        (cfgDin ? '<button type="button" class="btn secondary small" data-tabla-accion="agregar-fila" data-tabla-id="' + esc(String(tbl.id || ti)) + '" style="margin-top:2px">' + esc(cfgDin.textoAgregar) + '</button>' : '') +
         '</div>' +
         '</div>';
-    }).join('') +
+  };
+  const tablasConIndice = (Array.isArray(ft.tablas) && !isRubricasAula) ? ft.tablas.map((tbl, ti) => ({ tbl, ti })) : [];
+  const tablasInicio = tablasConIndice.filter(x => x.tbl.ubicacion !== 'final');
+  const tablasFinal = tablasConIndice.filter(x => x.tbl.ubicacion === 'final');
+  const tablasHtml = tablasInicio.length > 0 ? (
+    '<div class="panel">' +
+    '<div class="sectionHeaderTitle">' + esc(ft.tituloTablas || 'TABLAS CUANTITATIVAS ESPECIALIZADAS') + '</div>' +
+    tablasInicio.map(({ tbl, ti }) => renderTablaEspecializadaHtml(tbl, ti)).join('') +
     '</div>'
   ) : '';
+  const tablasFinalHtml = tablasFinal.map(({ tbl, ti }) =>
+    '<div class="panel">' +
+    '<div class="sectionHeaderTitle">' + esc(String(tbl.titulo || 'Tabla').toUpperCase()) + '</div>' +
+    renderTablaEspecializadaHtml(tbl, ti, { omitirTitulo: true }) +
+    '</div>'
+  ).join('');
 
   host.innerHTML = '' +
     '<form id="regForm" autocomplete="off">' +
@@ -1214,6 +1260,7 @@ export function renderDynamicForm({
     tutoriaNivelBannerHtml +
     seccionesHtml +
     '</div>' +
+    tablasFinalHtml +
     sintesisPanelHtml +
         (!isRubricasAula ? (
       '<div class="panel">' +
@@ -1420,6 +1467,19 @@ export function renderDynamicForm({
     const directivos = getDirectivosActivosForColegio(state, c.id, c.codigoLocal, c.codigoModular);
     const dirActivo = directivos.director;
 
+    // Autocompletado opt-in de tablas que declaran `autocompletar` (p. ej. Monitoreo en Cascada EBR)
+    try {
+      autocompletarTablasDirectivos(host, ft, directivos, {
+        asegurarFilasDinamicas,
+        quitarFilaDinamica: (tr) => quitarFilaDinamicaDom(tr)
+      });
+      autocompletarTablasEspecialista(host, ft, state, currentUser);
+      prepararSelectorDirectivos(host, ft, directivos);
+      prepararSelectorEspecialistas(host, ft, state, currentUser, { responsableIE: resolverResponsableDeColegio(c) });
+    } catch (autoErr) {
+      console.warn('No se pudo autocompletar tablas especializadas:', autoErr);
+    }
+
     // Auto-completar campos de cabecera configurados que correspondan al colegio
     normExtras.forEach((ex, i) => {
       const lower = (ex.label || '').toLowerCase();
@@ -1511,38 +1571,7 @@ export function renderDynamicForm({
         }
       });
     } else if (state.responsables && state.responsables.length) {
-      let matchedResp = null;
-
-      const officialResp = getResponsableForColegio(c, ft, state);
-      if (officialResp && officialResp !== '—' && officialResp !== 'Por asignar') {
-        const offNorm = normalizeText(officialResp);
-        matchedResp = state.responsables.find(r => {
-          const rNom = normalizeText(r.nombresApellidos || r.especialista || '');
-          return rNom && (rNom === offNorm || rNom.includes(offNorm) || offNorm.includes(rNom));
-        });
-      }
-
-      if (!matchedResp && c.responsableId) {
-        matchedResp = state.responsables.find(r => r.id === c.responsableId);
-      }
-      if (!matchedResp && c.responsable) {
-        const cRespNorm = normalizeText(c.responsable);
-        matchedResp = state.responsables.find(r => {
-          const rNom = normalizeText(r.nombresApellidos || '');
-          return rNom && (rNom === cRespNorm || rNom.includes(cRespNorm) || cRespNorm.includes(rNom));
-        });
-      }
-
-      if (!matchedResp && c.id) {
-        matchedResp = state.responsables.find(r => Array.isArray(r.colegios) && r.colegios.includes(c.id));
-      }
-
-      if (!matchedResp && (c.rei || c.red)) {
-        const redMatches = getPrimaryResponsablesForRed(state.responsables, c.rei || c.red, { col: c, ft, includeSecondaryFallback: true });
-        if (redMatches.length === 1) {
-          matchedResp = redMatches[0];
-        }
-      }
+      let matchedResp = resolverResponsableDeColegio(c);
 
       if (matchedResp) {
         respInputs.forEach(rInp => {
@@ -1899,6 +1928,8 @@ export function renderDynamicForm({
 
         // Precargar respuestas de tablas cuantitativas especializadas
         if (d.tablasRespuestas && typeof d.tablasRespuestas === 'object') {
+          // Recrear filas dinámicas guardadas (opt-in `filasDinamicas`) antes de precargar valores
+          sincronizarFilasDinamicasGuardadas(d.tablasRespuestas);
           Object.keys(d.tablasRespuestas).forEach(tblId => {
             const tblData = d.tablasRespuestas[tblId];
             if (tblData && typeof tblData === 'object') {
@@ -2040,6 +2071,170 @@ export function renderDynamicForm({
       if (e.target.files && e.target.files[0]) extractFichaFromImage(e.target.files[0], ft, currentUser);
       e.target.value = '';
     });
+  }
+
+  // Responsable (especialista) asignado a una IE: misma regla que usa el autocompletado de Responsable
+  function resolverResponsableDeColegio(c) {
+    if (!c || !state.responsables || !state.responsables.length) return null;
+    let matchedResp = null;
+
+    const officialResp = getResponsableForColegio(c, ft, state);
+    if (officialResp && officialResp !== '—' && officialResp !== 'Por asignar') {
+      const offNorm = normalizeText(officialResp);
+      matchedResp = state.responsables.find(r => {
+        const rNom = normalizeText(r.nombresApellidos || r.especialista || '');
+        return rNom && (rNom === offNorm || rNom.includes(offNorm) || offNorm.includes(rNom));
+      });
+    }
+
+    if (!matchedResp && c.responsableId) {
+      matchedResp = state.responsables.find(r => r.id === c.responsableId);
+    }
+    if (!matchedResp && c.responsable) {
+      const cRespNorm = normalizeText(c.responsable);
+      matchedResp = state.responsables.find(r => {
+        const rNom = normalizeText(r.nombresApellidos || '');
+        return rNom && (rNom === cRespNorm || rNom.includes(cRespNorm) || cRespNorm.includes(rNom));
+      });
+    }
+
+    if (!matchedResp && c.id) {
+      matchedResp = state.responsables.find(r => Array.isArray(r.colegios) && r.colegios.includes(c.id));
+    }
+
+    if (!matchedResp && (c.rei || c.red)) {
+      const redMatches = getPrimaryResponsablesForRed(state.responsables, c.rei || c.red, { col: c, ft, includeSecondaryFallback: true });
+      if (redMatches.length === 1) {
+        matchedResp = redMatches[0];
+      }
+    }
+    return matchedResp;
+  }
+
+  // ---- Filas dinámicas en tablas especializadas (opt-in `filasDinamicas`) ----
+  function buscarTablaPorId(tblId) {
+    const ti = (ft.tablas || []).findIndex((t, i) => String((t && t.id) || i) === String(tblId));
+    return ti >= 0 ? { tbl: ft.tablas[ti], ti } : null;
+  }
+  function agregarFilaDinamicaDom(tblId, filaIdForzado = null, { ignorarMax = false } = {}) {
+    const ref = buscarTablaPorId(tblId);
+    const cfg = ref ? getConfigFilasDinamicas(ref.tbl) : null;
+    const body = cfg ? host.querySelector('tbody[data-tabla-body="' + String(tblId) + '"]') : null;
+    if (!body) return null;
+    const actuales = filasDinamicasDom(host, String(tblId));
+    if (filaIdForzado) {
+      const ya = actuales.find(tr => tr.dataset.filaId === filaIdForzado);
+      if (ya) return ya;
+    }
+    if (!ignorarMax && actuales.length >= cfg.max) {
+      showToast('Se permite un máximo de ' + cfg.max + ' filas de ' + cfg.etiqueta + '.');
+      return null;
+    }
+    const nuevoId = filaIdForzado || siguienteIdFilaDinamica(cfg, actuales.map(tr => tr.dataset.filaId));
+    const tmp = document.createElement('tbody');
+    tmp.innerHTML = renderFilaTablaHtml(ref.tbl, ref.ti, { id: nuevoId, etiqueta: cfg.etiqueta }, 0, omitirCategoriaTabla(ref.tbl), cfg);
+    const tr = tmp.firstElementChild;
+    if (!tr) return null;
+    const n = numeroFilaDinamica(cfg, nuevoId);
+    const siguiente = actuales.find(x => numeroFilaDinamica(cfg, x.dataset.filaId) > n);
+    if (siguiente) body.insertBefore(tr, siguiente);
+    else if (actuales.length) actuales[actuales.length - 1].after(tr);
+    else body.appendChild(tr);
+    return tr;
+  }
+  function quitarFilaDinamicaDom(tr, { forzar = false } = {}) {
+    if (!tr) return false;
+    const ref = buscarTablaPorId(tr.dataset.tablaId);
+    const cfg = ref ? getConfigFilasDinamicas(ref.tbl) : null;
+    if (!cfg) return false;
+    if (!forzar && filasDinamicasDom(host, String(tr.dataset.tablaId)).length <= cfg.min) {
+      showToast('Debe quedar al menos ' + cfg.min + ' fila(s) de ' + cfg.etiqueta + '.');
+      return false;
+    }
+    tr.remove();
+    return true;
+  }
+  function asegurarFilasDinamicas(tbl, ti, n) {
+    const tblId = String((tbl && tbl.id) || ti);
+    let actuales = filasDinamicasDom(host, tblId);
+    while (actuales.length < n) {
+      const tr = agregarFilaDinamicaDom(tblId);
+      if (!tr) break;
+      tr.dataset.autofillRow = '1';
+      actuales = filasDinamicasDom(host, tblId);
+    }
+    return actuales;
+  }
+  function sincronizarFilasDinamicasGuardadas(tablasResp) {
+    (ft.tablas || []).forEach((tbl, ti) => {
+      const cfg = getConfigFilasDinamicas(tbl);
+      if (!cfg) return;
+      const tblId = String(tbl.id || ti);
+      const datos = tablasResp && tablasResp[tblId];
+      if (!datos || typeof datos !== 'object') return;
+      const guardados = Object.keys(datos)
+        .filter(id => esIdFilaDinamica(cfg, id))
+        .sort((a, b) => numeroFilaDinamica(cfg, a) - numeroFilaDinamica(cfg, b));
+      filasDinamicasDom(host, tblId).forEach(tr => { if (!guardados.includes(tr.dataset.filaId)) tr.remove(); });
+      guardados.forEach(id => agregarFilaDinamicaDom(tblId, id, { ignorarMax: true }));
+    });
+  }
+  if ((ft.tablas || []).some(t => getConfigFilasDinamicas(t))) {
+    const regFormEl = document.getElementById('regForm');
+    if (regFormEl) {
+      regFormEl.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-tabla-accion]') : null;
+        if (!btn) return;
+        e.preventDefault();
+        if (btn.dataset.tablaAccion === 'agregar-fila') {
+          const tr = agregarFilaDinamicaDom(btn.dataset.tablaId);
+          const first = tr ? tr.querySelector('input, textarea') : null;
+          if (first) first.focus();
+        } else if (btn.dataset.tablaAccion === 'quitar-fila') {
+          const tr = btn.closest('tr');
+          const tieneDatos = tr && Array.from(tr.querySelectorAll('input, textarea')).some(el => String(el.value || '').trim());
+          if (tieneDatos && !confirm('¿Quitar esta fila? Se borrarán los datos ingresados en ella.')) return;
+          quitarFilaDinamicaDom(tr);
+        }
+      });
+    }
+  }
+
+  // Selectores de tablas (opt-in `selector`): Directivo acompañado / Especialista
+  if ((ft.tablas || []).some(t => t && t.selector && t.autocompletar)) {
+    const regFormSel = document.getElementById('regForm');
+    if (regFormSel) {
+      regFormSel.addEventListener('change', (e) => {
+        const sel = e.target;
+        if (!sel || !sel.matches || !sel.matches('select[data-selector-tabla]')) return;
+        try { aplicarSeleccionSelector(host, ft, sel); } catch (selErr) { console.warn('No se pudo aplicar la selección:', selErr); }
+      });
+    }
+    if (editingSubmissionId) {
+      // Edición: solo cargar las opciones y marcar la persona ya guardada (sin sobrescribir nada)
+      setTimeout(() => {
+        try {
+          const d = editingSubmissionData || {};
+          const col = (state.colegios || []).find(x => x.id === d.colegioId) ||
+            (d.institucion ? (state.colegios || []).find(x => normalizeText(x.ie || '') === normalizeText(d.institucion)) : null);
+          const dirs = col ? getDirectivosActivosForColegio(state, col.id, col.codigoLocal, col.codigoModular) : null;
+          prepararSelectorDirectivos(host, ft, dirs, { soloOpciones: true });
+          prepararSelectorEspecialistas(host, ft, state, currentUser, { responsableIE: col ? resolverResponsableDeColegio(col) : null, soloOpciones: true });
+        } catch (selErr) {
+          console.warn('No se pudieron cargar los selectores en edición:', selErr);
+        }
+      }, 0);
+    }
+  }
+
+  // Especialista en sesión: autocompletar al abrir un registro nuevo (opt-in por tabla)
+  if (!editingSubmissionId) {
+    try {
+      autocompletarTablasEspecialista(host, ft, state, currentUser);
+      prepararSelectorEspecialistas(host, ft, state, currentUser);
+    } catch (autoErr) {
+      console.warn('No se pudo autocompletar datos del especialista:', autoErr);
+    }
   }
 
   document.getElementById('regForm').addEventListener('submit', (e) => onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate));

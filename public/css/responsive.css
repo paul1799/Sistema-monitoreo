@@ -1358,3 +1358,388 @@
     flex: 1 1 calc(50% - 6px) !important;
   }
 }
+/* =========================================================================
+   6. CORRECCIONES ANTI-SUPERPOSICIÓN Y PULIDO VISUAL (2026-12-16)
+   -------------------------------------------------------------------------
+   Solo CSS, sin cambios de lógica. Cada bloque indica el problema que corrige.
+   Evidencia antes/después: docs/responsive-2026-12/
+   ========================================================================= */
+
+/* 6.1 Pestañas: con justify-content:center, cuando las pestañas no caben
+   (móvil/tablet) la primera ("Resumen") quedaba fuera de pantalla y no se
+   podía alcanzar deslizando. Los márgenes automáticos centran cuando hay
+   espacio y se anulan cuando hay desborde, así todas son accesibles. */
+.subNavBar {
+  justify-content: flex-start !important;
+}
+/* Espaciadores flexibles: crecen igual a ambos lados cuando sobra espacio
+   (pestañas centradas) y se reducen a 0 cuando no caben (scroll desde la
+   primera). Funcionan aunque haya pestañas ocultas (p. ej. "Usuarios"
+   solo-admin) o el menú de Concursos reemplace los botones. */
+.subNavBar::before,
+.subNavBar::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* 6.2 Buscadores con ícono 🔍 interno: la regla global input[type=text]
+   (más específica) pisaba el padding-left y el texto/placeholder se montaba
+   sobre el ícono (Registrar ficha y Usuarios), en todos los tamaños. */
+input.fichaSearchInput {
+  padding-left: 34px !important;
+}
+input.userSearchInput {
+  padding-left: 36px !important;
+}
+
+/* 6.3 Encabezados de sección con leyenda de escala (I/P/L/NA): la fila de
+   badges no se ajustaba y se cortaba por la derecha en pantallas angostas. */
+.sectionHeaderTitle > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.sectionHeaderTitle > div {
+  flex-wrap: wrap;
+}
+
+/* 6.3b Campo "Teléfono / Celular" (input type=tel) de las fichas CEBE y
+   PRITE: no estaba incluido en el estilo global de inputs, se veía sin
+   estilo y con ancho fijo que desbordaba la tarjeta en móvil. */
+.field input[type="tel"] {
+  width: 100%;
+  height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: var(--text-900);
+  font-size: 14px;
+  font-weight: 500;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+@media (max-width: 640px) {
+  .field input[type="tel"] {
+    font-size: 16px !important;
+  }
+}
+
+/* 6.3c Reportes · "Seguimiento por Colegio" (JEC, EBR, CEBE...): reportes.css
+   redeclara .comparativaGrid en 2 columnas y anulaba la media query de
+   base-ui.css, por eso en celular/tablet las cajas "I.E. Monitoreados" e
+   "I.E. Pendientes" quedaban lado a lado, ensanchaban el panel y el título,
+   la descripción y las pestañas de momento se cortaban por la derecha. */
+@media (max-width: 960px) {
+  .comparativaGrid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .comparativaGrid > *,
+  .comparativaTitleWrap,
+  .comparativaTitleWrap > div {
+    min-width: 0;
+  }
+  .comparativaColHead,
+  .comparativaColHeadPendientes {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pendientesHeaderTabsWrap,
+  .pendientesHeaderTabsWrap .pendientesVisitaTabs {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  /* Al hacer scroll se mostraban a la vez la tarjeta "Reportes de Monitoreo"
+     (pegajosa, ~125px) y la barra fija compacta: entre ambas y la cabecera
+     tapaban más de un cuarto de la pantalla y se encimaban. En celular y
+     tablet la tarjeta vuelve a su lugar y la barra compacta la reemplaza. */
+  .reportTopbarWithTrigger {
+    position: static !important;
+  }
+}
+
+/* 6.4 Tablets: grillas de 4 indicadores quedaban 3 + 1 (tarjeta huérfana).
+   Se muestran en 2 x 2 para un aspecto equilibrado. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .cards:not(.distribucionCardsSide *):has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 6.5 Cabecera: el botón "Módulos" ocupaba ~110px y truncaba el título
+     del sistema. En móvil se muestra solo el ícono (conserva title/tooltip). */
+  .btnTopModulo {
+    font-size: 0 !important;
+    gap: 0 !important;
+    padding: 6px 9px !important;
+    line-height: 1 !important;
+  }
+  .btnTopModulo .btnIcon {
+    font-size: 17px !important;
+  }
+
+  /* 6.6 Tablas simples de 1-2 columnas (p. ej. "Compromisos de mejora" del
+     cuadernillo) y la tabla de escala JEC heredaban min-width:520px sin
+     contenedor con scroll: el contenido quedaba cortado. Se ajustan al ancho. */
+  table:not(:has(tr > :nth-child(3))),
+  .jec1-scale-table {
+    min-width: 0 !important;
+  }
+  table:not(:has(tr > :nth-child(3))) th,
+  .jec1-scale-table th {
+    white-space: normal !important;
+  }
+
+  /* 6.6b Fichas CEBE / PRITE: los cuadros SAANEE y Acceso de estudiantes usan
+     una grilla inline minmax(360px,1fr) más ancha que el teléfono, y las 3
+     pestañas de visita no cabían (desborde y recorte por la derecha). */
+  [style*="minmax(360px, 1fr)"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  [style*="minmax(360px, 1fr)"] > * {
+    min-width: 0;
+  }
+  .cebeVisitaTabsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .cebeVisitaTab {
+    padding: 8px 8px !important;
+    min-width: 0;
+  }
+
+  /* 6.6c Grillas de campos con un campo "span 2" (Apellidos y nombres en
+     CEBE / PRITE): forzaban 2 columnas desiguales (220px + 107px) en móvil y
+     el correo quedaba recortado. Se usa todo el ancho en una sola columna. */
+  .fieldGrid > [style*="span 2"] {
+    grid-column: 1 / -1 !important;
+  }
+
+  /* 6.6d Cabecera de la ficha seleccionada (Registrar ficha): el botón
+     "Cambiar ficha" competía por el ancho y los badges y el título quedaban
+     apilados en una columna muy angosta. Info a todo el ancho y botón debajo. */
+  .fichaActiveHeaderBar {
+    padding: 12px 14px !important;
+    gap: 10px !important;
+  }
+  .fichaActiveInfo {
+    flex: 1 1 100% !important;
+    align-items: flex-start !important;
+  }
+  .fichaActiveBackBtn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* 6.6e Panel "Filtros y Selección de Ficha" (Reportes): la regla móvil
+     .field { min-width:100% } hacía que RED (REI) ocupara toda la fila y
+     "Estado" quedara fuera del panel. Los dos selectores comparten la fila. */
+  .subgroupRowFields > .field {
+    width: auto !important;
+    min-width: 0 !important;
+    flex: 1 1 0 !important;
+  }
+
+  /* 6.6f Mismo panel, pantallas angostas: el indicador "Ficha: Todas las
+     fichas · Cambiar" se salía del encabezado y los grupos (EBR, Docentes,
+     CEBE/PRITE) perdían su nombre (ancho 0). Ahora se acomodan en 2 líneas. */
+  .secHeaderFlex {
+    flex-wrap: wrap !important;
+    row-gap: 8px !important;
+  }
+  .secHeaderFlex > .selectedFichaIndicator {
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+  .fichaGroupToggleBtn .groupToggleLeft {
+    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    row-gap: 4px !important;
+  }
+  .fichaGroupToggleBtn .groupToggleTitle {
+    min-width: 60px !important;
+    flex: 1 1 auto !important;
+  }
+
+  /* 6.6g Reportes con una ficha seleccionada: el botón "Filtros y Fichas"
+     con el nombre largo de la ficha medía más que la pantalla. En el
+     emulador / navegador móvil eso ensanchaba la página y todo se veía
+     reducido con una franja vacía a la derecha. El botón se limita al ancho
+     disponible y el nombre de la ficha se recorta con "…". */
+  .reportTopbarWithTrigger,
+  .reportTopbarLeft {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .btnFiltrosDrawerTrigger {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .btnFiltrosDrawerTrigger > span:not(.badgeActiveFiltersSummary) {
+    flex-shrink: 0;
+  }
+  .btnFiltrosDrawerTrigger .badgeActiveFiltersSummary {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  /* 6.6h Red de seguridad: si en el futuro algún elemento (p. ej. con datos
+     reales muy largos) supera el ancho de la pantalla, que se recorte en vez
+     de ensanchar la página y reducir toda la vista en el celular. */
+  html {
+    overflow-x: clip;
+  }
+
+  /* 6.6i Barra fija de Reportes (aparece al hacer scroll): el nombre de la
+     ficha se partía en 4 líneas y la barra tapaba el contenido. En celular
+     queda en una sola fila: botón de filtros, tipo recortado con "…" y
+     botones de descarga. Se ocultan los separadores "·" y el conteo. */
+  .stickyReportesBar {
+    flex-wrap: nowrap !important;
+  }
+  .stickyReportesInfo {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 6px !important;
+  }
+  .stickyReportesInfo > .btnFiltrosDrawerTrigger {
+    flex-shrink: 0 !important;
+  }
+  .stickyReportesInfo > .btnFiltrosDrawerTrigger > span:nth-child(2) {
+    display: none !important; /* solo ⚙️: deja espacio al nombre de la ficha */
+  }
+  .stickyReportesInfo > span:nth-child(2),
+  .stickyReportesInfo > span:nth-child(4),
+  .stickyReportesInfo > span:nth-child(5) {
+    display: none !important;
+  }
+  .stickyReportesInfo > span:nth-child(3) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .stickyReportesActions {
+    flex-shrink: 0 !important;
+    gap: 6px !important;
+  }
+
+  /* 6.7 Barra inferior de formulario: los márgenes negativos la hacían más
+     ancha que la pantalla (desborde lateral de 4px). */
+  .formBottomBar {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  /* 6.7b Indicador "Avance · Puntaje" de la barra inferior: al ser flex, cada
+     fragmento de texto se partía en una columna angosta. Se muestra como una
+     línea de texto continua y centrada. */
+  .formBottomBar .regProgressBadge {
+    display: block !important;
+    line-height: 1.45 !important;
+  }
+}
+
+/* 6.5b Con el botón "Módulos" compacto, el título recupera ese espacio
+   (antes se truncaba en "Sistematizaci..."). */
+@media (max-width: 400px) {
+  .systemTitle {
+    max-width: min(180px, calc(100vw - 195px)) !important;
+  }
+
+  /* 6.9 Teléfonos angostos (320-400px): grillas con columnas mínimas de
+     220-360px (inline en fichas JEC, CEBE, PRITE) eran más anchas que la
+     tarjeta y recortaban campos. Una sola columna fluida. */
+  .jec1-grid-2,
+  [style*="auto-fit, minmax(2"],
+  [style*="auto-fit, minmax(3"],
+  [style*="auto-fit,minmax(2"],
+  [style*="auto-fit,minmax(3"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* 6.8 Teléfonos de 360-400px: "Cancelar" y "Guardar" lado a lado para que la
+   barra fija no ocupe un cuarto de la pantalla. Debajo de 360px se apilan. */
+@media (min-width: 360px) and (max-width: 400px) {
+  .formBottomBar {
+    grid-template-columns: 1fr 1fr !important;
+  }
+}
+
+/* 6.10 Resumen · "Avance por tipo de ficha" en teléfonos: cada tipo de ficha
+   pasa a ser una tarjeta (nombre y descripción arriba; fichas, barra, % y
+   estado en una fila debajo), así se ve completa sin deslizar en horizontal. */
+@media (max-width: 640px) {
+  .tblWrap:has(> .tipoAvanceTable) {
+    overflow-x: visible !important;
+    box-shadow: none !important;
+  }
+
+  .tipoAvanceTable {
+    min-width: 0 !important;
+  }
+
+  .tipoAvanceTable thead {
+    display: none !important;
+  }
+
+  .tipoAvanceTable tbody tr {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "nombre nombre nombre nombre"
+      "fichas barra  pct    estado";
+    column-gap: 10px;
+    row-gap: 8px;
+    align-items: center;
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tipoAvanceTable tbody td {
+    display: block !important;
+    padding: 0 !important;
+    border-bottom: none !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+
+  .tipoAvanceTable tbody td:nth-child(1) { grid-area: nombre; }
+  .tipoAvanceTable tbody td:nth-child(2) {
+    grid-area: fichas;
+    text-align: left !important;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .tipoAvanceTable tbody td:nth-child(2)::before {
+    content: 'Fichas: ';
+    font-weight: 500;
+    color: var(--text-600);
+  }
+  .tipoAvanceTable tbody td:nth-child(3) { grid-area: barra; }
+  .tipoAvanceTable tbody td:nth-child(4) {
+    grid-area: pct;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+  .tipoAvanceTable tbody td:nth-child(5) { grid-area: estado; }
+
+  /* Fila "Aún no hay tipos de ficha registrados" (una sola celda) */
+  .tipoAvanceTable tbody td[colspan] {
+    grid-column: 1 / -1;
+    grid-area: auto;
+  }
+
+  .tipoAvanceTable .barTrack {
+    min-width: 0 !important;
+  }
+}

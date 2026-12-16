@@ -47,6 +47,7 @@ import {
 } from '../calc/evaluador.js';
 
 import { calcScore, buildResponseValMap, resolveItemValue } from '../calcEngine.js?v=20261103_v8';
+import { resolverFilasTabla } from '../domain/fichas/tablas-dinamicas.js';
 
 /**
  * Formatea el valor individual de un ítem para su presentación en el PDF individual
@@ -844,7 +845,7 @@ export async function exportFichaIndividualPdf(sub, fichaType, colegio = null, d
         if (!omitirCat) headers.push(tbl.nombreColumnaCategoria || 'Fila / Categoría');
         (tbl.columnas || []).forEach(c => headers.push(c.nombre));
 
-        const rows = (tbl.filas || []).map((r, ri) => {
+        const rows = resolverFilasTabla(tbl, tbl.filas || [], tResp[tbl.id]).map((r, ri) => {
           const rowVals = [];
           if (!omitirCat) rowVals.push(r.etiqueta || Fila );
           const fId = r.id || ('f_' + ri);
@@ -969,6 +970,37 @@ export async function exportFichaIndividualPdf(sub, fichaType, colegio = null, d
       1: { halign: 'left', cellWidth: 'auto' },
       2: { halign: 'center', cellWidth: 90, fontStyle: 'bold' }
     };
+
+    // Opt-in (`pdfIncluirTablas: true` en la plantilla): tablas especializadas también en el modo tradicional
+    if (fichaType.pdfIncluirTablas === true && Array.isArray(fichaType.tablas) && fichaType.tablas.length > 0) {
+      const tResp = sub.tablasRespuestas || {};
+      fichaType.tablas.forEach((tbl, ti) => {
+        const tblKey = tbl.id || ti;
+        const omitirCat = tbl.tipo === 'vacia' || tbl.sinColumnaCategoria === true || (tbl.id && String(tbl.id).startsWith('tbl_custom_') && tbl.sinColumnaCategoria !== false);
+        const headers = [];
+        if (!omitirCat) headers.push(tbl.nombreColumnaCategoria || 'Fila / Categoría');
+        (tbl.columnas || []).forEach(c => headers.push(c.nombre));
+        const rows = resolverFilasTabla(tbl, tbl.filas || [], tResp[tblKey]).map((r, ri) => {
+          const rowVals = [];
+          if (!omitirCat) rowVals.push(r.etiqueta || ('Fila ' + (ri + 1)));
+          const fId = r.id || ('f_' + ri);
+          (tbl.columnas || []).forEach((c, ci) => {
+            const cId = c.id || ('c_' + ci);
+            rowVals.push((tResp[tblKey] && tResp[tblKey][fId] && tResp[tblKey][fId][cId]) || '');
+          });
+          return rowVals;
+        });
+        if (!rows.length) return;
+        customTables.push({
+          title: (tbl.titulo || 'TABLA ADICIONAL').toUpperCase(),
+          subtitle: tbl.descripcion || '',
+          minHeight: 70,
+          tableHeaders: headers,
+          tableRows: rows,
+          styles: { minCellHeight: 25, fontSize: 7.5 }
+        });
+      });
+    }
   }
 
   // F8: Nombre de archivo limpio y estandarizado

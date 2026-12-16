@@ -475,7 +475,7 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
     '</div>' +
     '<button class="btn secondary small" id="resp_fil_clear" type="button" style="align-self:flex-end;margin-bottom:2px">Limpiar</button>' +
     (isAdmin ? '<button class="btn small" id="resp_btn_redistribuir" type="button" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;font-weight:700;align-self:flex-end;margin-bottom:2px">🔀 Distribuir Colegios por RED</button>' : '') +
-    '<button class="btn secondary small" id="resp_export" type="button" style="margin-left:auto;align-self:flex-end;margin-bottom:2px">Exportar CSV</button>' +
+    '<button class="btn secondary small" id="resp_export" type="button" style="margin-left:auto;align-self:flex-end;margin-bottom:2px" title="Descargar el directorio filtrado en Excel (.xlsx)">Exportar Excel</button>' +
     '</div>' +
     '<div class="tblWrap"><table><thead><tr><th>RED</th><th>Distrito(s)</th><th>Especialista responsable</th><th>Nombres y apellidos</th><th>Cargo</th><th>Modalidad</th><th>N°Celular</th><th>Correo Institucional</th>' + (isAdmin ? '<th></th>' : '') + '</tr></thead><tbody id="resp_table_tbody">' + rows + '</tbody></table></div>' +
     '</div>';
@@ -609,7 +609,24 @@ export function renderResponsablesTab(container, state, dbNs, isAdmin, currentUs
       r.celular || '',
       r.correo || ''
     ]);
-    downloadCsv('especialistas_responsables.csv', header, dataRows);
+    if (typeof XLSX !== 'undefined') {
+      const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+      ws['!cols'] = [
+        { wch: 14 }, { wch: 24 }, { wch: 28 }, { wch: 36 },
+        { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 36 }
+      ];
+      if (dataRows.length) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: dataRows.length, c: header.length - 1 } }) };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Especialistas');
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      XLSX.writeFile(wb, `especialistas_responsables_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.xlsx`);
+      showToast(`Descargando ${dataRows.length} especialista(s) en Excel...`);
+    } else {
+      // Respaldo si la librería Excel (SheetJS) no cargó
+      showToast('Librería Excel no disponible; se descargará en CSV.');
+      downloadCsv('especialistas_responsables.csv', header, dataRows);
+    }
   });
 
   if (isAdmin) {

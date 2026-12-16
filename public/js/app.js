@@ -1034,6 +1034,22 @@ function startListeners() {
         }
       }
 
+      // Monitoreo en Cascada EBR: si existe una copia en Firestore/local (p. ej. tras activarla o editarla en Plantillas),
+      // la estructura de tablas (listas desplegables, ubicación al final, PDF) se toma del catálogo oficial
+      const cascadaDoc = activeRaw.find(x => x.id === 'ft_cascada_ebr');
+      if (cascadaDoc && PLANTILLAS_BASE_OFICIALES.ft_cascada_ebr) {
+        const canonCas = PLANTILLAS_BASE_OFICIALES.ft_cascada_ebr;
+        Object.keys(canonCas).forEach(k => {
+          if (cascadaDoc[k] === undefined || cascadaDoc[k] === null) cascadaDoc[k] = JSON.parse(JSON.stringify(canonCas[k]));
+        });
+        if (!Array.isArray(cascadaDoc.secciones) || cascadaDoc.secciones.length === 0) {
+          cascadaDoc.secciones = JSON.parse(JSON.stringify(canonCas.secciones));
+        }
+        cascadaDoc.tablas = JSON.parse(JSON.stringify(canonCas.tablas));
+        cascadaDoc.tituloTablas = canonCas.tituloTablas;
+        cascadaDoc.pdfIncluirTablas = canonCas.pdfIncluirTablas;
+      }
+
       // 7. Filtrar la lista final deduplicando EBR, JEC y Directivos
       const loaded = [];
       let ebrAdded = false;

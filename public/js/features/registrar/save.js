@@ -12,6 +12,7 @@ import {
   normalizeReiNumber,
   cleanForFirestore
 } from '../../core/utils/index.js?v=20261126_v2';
+import { filasTablaParaGuardar } from './tablas-autocompletar.js';
 import {
   getAppState,
   clearEditMode
@@ -538,6 +539,14 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
     let submissionToken = (form && form.dataset.submissionId) || genId();
     if (form) form.dataset.submissionId = submissionToken;
 
+    // Opt-in: especialista elegido en la lista desplegable de una tabla (p. ej. Monitoreo en Cascada EBR),
+    // útil cuando el monitoreo lo hace un especialista distinto al responsable de la IE (barrido)
+    if (!responsableVal || !responsableVal.trim()) {
+      const selEsp = form && form.querySelector('select[data-selector-tipo="especialista_responsable"]');
+      const optEsp = selEsp && selEsp.selectedOptions ? selEsp.selectedOptions[0] : null;
+      if (optEsp && optEsp.value && optEsp.dataset && optEsp.dataset.nombre) responsableVal = optEsp.dataset.nombre;
+    }
+
     if (isFichaEspecialistaJec(ft)) {
       // Las 3 fichas JEC son atendidas exclusivamente por la Especialista de JEC oficial
       responsableVal = ESPECIALISTA_JEC_OFICIAL.nombresApellidos;
@@ -595,7 +604,9 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
       ft.tablas.forEach((tbl, ti) => {
         const tblId = tbl.id || ti;
         tablasRespuestas[tblId] = {};
-        const rows = (tbl.filas && tbl.filas.length > 0) ? tbl.filas : [{ etiqueta: 'Fila 1' }, { etiqueta: 'Fila 2' }];
+        const baseRows = (tbl.filas && tbl.filas.length > 0) ? tbl.filas : [{ etiqueta: 'Fila 1' }, { etiqueta: 'Fila 2' }];
+        // Opt-in `filasDinamicas`: guardar las filas presentes en el formulario (resto de tablas: sin cambios)
+        const rows = filasTablaParaGuardar(form, tbl, tblId, baseRows);
         rows.forEach((r, ri) => {
           const fId = r.id || ('f_' + ri);
           tablasRespuestas[tblId][fId] = {};

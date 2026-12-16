@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Sistematización de Fichas de Monitoreo</title>
+  <meta name="description"
+    content="Sistema compartido de fichas de monitoreo educativo: registra visitas, cruza colegios con tu REI y genera reportes de avance al instante.">
+
+  <!-- Safe Storage Shim (Previene bloqueos por Tracking Prevention en Edge/Chrome/Safari) -->
+  <script>
+    (function() {
+      function createMemoryStorage() {
+        var store = {};
+        return {
+          getItem: function(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+          setItem: function(k, v) { store[k] = String(v); },
+          removeItem: function(k) { delete store[k]; },
+          clear: function() { store = {}; },
+          key: function(i) { return Object.keys(store)[i] || null; },
+          get length() { return Object.keys(store).length; }
+        };
+      }
+      try {
+        var tK = '__t_st__';
+        window.sessionStorage.setItem(tK, '1');
+        window.sessionStorage.removeItem(tK);
+      } catch (e) {
+        try {
+          Object.defineProperty(window, 'sessionStorage', {
+            value: createMemoryStorage(),
+            configurable: true,
+            writable: true
+          });
+        } catch (_) {
+          try { window.sessionStorage = createMemoryStorage(); } catch (__) {}
+        }
+      }
+      try {
+        var tK2 = '__t_loc__';
+        window.localStorage.setItem(tK2, '1');
+        window.localStorage.removeItem(tK2);
+      } catch (e) {
+        try {
+          Object.defineProperty(window, 'localStorage', {
+            value: createMemoryStorage(),
+            configurable: true,
+            writable: true
+          });
+        } catch (_) {
+          try { window.localStorage = createMemoryStorage(); } catch (__) {}
+        }
+      }
+
+      // Limpieza preventiva de bases de datos corruptas de IndexedDB de Firestore
+      try {
+        if (typeof window !== 'undefined' && window.indexedDB && typeof window.indexedDB.databases === 'function') {
+          window.indexedDB.databases().then(function(dbs) {
+            if (Array.isArray(dbs)) {
+              dbs.forEach(function(db) {
+                if (db.name && db.name.toLowerCase().indexOf('firestore') !== -1 && db.name.toLowerCase().indexOf('localstorage') === -1) {
+                  try { window.indexedDB.deleteDatabase(db.name); } catch (_) {}
+                }
+              });
+            }
+          }).catch(function() {});
+        }
+      } catch (_) {}
+    })();
+  </script>
+
+  <!-- Favicon -->
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%82%EF%B8%8F%3C/text%3E%3C/svg%3E">
+
+  <!-- Librerías externas para exportar PDF y Excel (diferidas para no bloquear el renderizado inicial) -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+
+  <!-- Tipografía Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600;6..72,700&display=swap"
+    rel="stylesheet">
+
+  <link rel="stylesheet" href="./css/style.css?v=20261119_v1">
+  <link rel="stylesheet" href="./css/jec-1er-monitoreo.css?v=20261020_v1">
+</head>
+
+<body>
+
+  <!-- ===== PANTALLA DE LOGIN ===== -->
+  <div id="loginScreen" style="display:none;">
+    <div class="loginWrap">
+      <div class="loginBrand">
+        <div class="ico">🏛️</div>
+        <h1>Sistematización de Fichas de Monitoreo</h1>
+        <p>Un solo lugar para registrar visitas, dar seguimiento a los colegios de tu REI y compartir reportes de avance
+          con todo el equipo de especialistas.</p>
+        <ul class="loginFeatures">
+          <li><span class="dot"></span> Registra fichas por institución y tipo de monitoreo</li>
+          <li><span class="dot"></span> Cruza el padrón de colegios con las visitas realizadas</li>
+          <li><span class="dot"></span> Reportes oficiales y descarga en PDF con formato ministerial</li>
+        </ul>
+      </div>
+      <div class="loginPane">
+        <div class="loginCard">
+          
+          <!-- VISTA 1: INICIAR SESIÓN -->
+          <div id="loginViewSection" class="authSection">
+            <h2>Iniciar sesión</h2>
+            <p class="sub">Ingresa con tu cuenta institucional asignada de la UGEL 03.</p>
+            <form id="loginForm">
+              <div class="field">
+                <label for="loginEmail">Correo institucional</label>
+                <input type="email" id="loginEmail" autocomplete="username" placeholder="ejemplo@ugel03.gob.pe" required>
+              </div>
+              <div class="field">
+                <label for="loginPassword">Contraseña</label>
+                <div class="pwWrap">
+                  <input type="password" id="loginPassword" autocomplete="current-password" required>
+                  <button type="button" class="pwToggle" id="pwToggleBtn" tabindex="-1">Mostrar</button>
+                </div>
+              </div>
+              <button type="submit" class="btn" id="loginBtn">Iniciar sesión</button>
+            </form>
+            <p id="loginError" class="helpText" style="color:var(--danger); margin-top:8px;"></p>
+
+            <div class="authFooterLinks">
+              <button type="button" class="authTextBtn" id="btnToForgot">¿Olvidó su contraseña?</button>
+              <div class="authDivider"><span>o</span></div>
+              <button type="button" class="btn secondary authRegisterBtn" id="btnToRegister">Registrarse como nuevo usuario</button>
+            </div>
+          </div>
+
+          <!-- VISTA 2: REGISTRARSE COMO NUEVO USUARIO -->
+          <div id="registerViewSection" class="authSection" style="display:none;">
+            <h2>Registrar nuevo usuario</h2>
+            <p class="sub">Crea tu cuenta institucional y selecciona tu rol de trabajo.</p>
+            <form id="registerForm">
+              <div class="field">
+                <label for="regNombre">Nombres y Apellidos *</label>
+                <input type="text" id="regNombre" placeholder="Ej. Juan Pérez Quispe" required>
+              </div>
+              <div class="field">
+                <label for="regEmail">Correo institucional *</label>
+                <input type="email" id="regEmail" placeholder="ejemplo@ugel03.gob.pe" required>
+                <span id="regEmailFeedback" class="helpText" style="margin-top:4px;font-size:12px;display:none;"></span>
+              </div>
+              <div class="field">
+                <label for="regPassword">Contraseña *</label>
+                <div class="pwWrap">
+                  <input type="password" id="regPassword" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required minlength="6">
+                  <button type="button" class="pwToggle" id="regPwToggleBtn" tabindex="-1">Mostrar</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="regPasswordConfirm">Confirmar contraseña *</label>
+                <input type="password" id="regPasswordConfirm" placeholder="Repite tu contraseña" autocomplete="new-password" required minlength="6">
+              </div>
+
+              <!-- Selección de Rol -->
+              <div class="field">
+                <label>Rol en el sistema *</label>
+                <div class="roleRadioGroup">
+                  <label class="roleRadioCard active" id="roleCardEspecialista">
+                    <input type="radio" name="regRole" value="especialista" checked>
+                    <div class="roleRadioInfo">
+                      <strong>Especialista</strong>
+                      <span>Monitoreo de REI y modalidad asignada</span>
+                    </div>
+                  </label>
+                  <label class="roleRadioCard" id="roleCardCoordinador">
+                    <input type="radio" name="regRole" value="coordinador">
+                    <div class="roleRadioInfo">
+                      <strong>Coordinador</strong>
+                      <span>Acceso total y supervisión general</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Campos condicionales para Especialista -->
+              <div id="regEspecialistaFields">
+                <div class="field" id="regModalidadSection">
+                  <div class="reiHeaderWrap">
+                    <label>Modalidad(es) a su cargo *</label>
+                    <small style="color:var(--text-400);font-size:11px;font-weight:400">(Puede abarcar más de una, ej. EBR + EBE)</small>
+                  </div>
+                  <input type="hidden" id="regModalidad" value="EBR">
+                  <div class="modalidadGrid" id="regModalidadGrid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;margin-top:6px">
+                    <label class="reiChip" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                      <input type="checkbox" name="regModalidad" value="EBR" checked>
+                      <span>EBR (Regular)</span>
+                    </label>
+                    <label class="reiChip" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                      <input type="checkbox" name="regModalidad" value="EBE">
+                      <span>EBE (Especial)</span>
+                    </label>
+                    <label class="reiChip" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                      <input type="checkbox" name="regModalidad" value="JEC">
+                      <span>JEC</span>
+                    </label>
+                  </div>
+                  <small class="helpText" id="regModalidadHelp" style="margin-top:4px;display:block">Selecciona una o más modalidades a tu cargo.</small>
+                </div>
+
+                <div class="field" id="regReiSection">
+                  <div class="reiHeaderWrap">
+                    <label>REI(s) a su cargo *</label>
+                    <div class="reiQuickBtns">
+                      <button type="button" id="btnSelectAllReis" class="btnMini">Todas</button>
+                      <button type="button" id="btnClearAllReis" class="btnMini">Limpiar</button>
+                    </div>
+                  </div>
+                  <div class="reiGrid" id="regReiGrid">
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="01"><span>REI 01</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="02"><span>REI 02</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="03"><span>REI 03</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="04"><span>REI 04</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="05"><span>REI 05</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="06"><span>REI 06</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="07"><span>REI 07</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="08"><span>REI 08</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="09"><span>REI 09</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="10"><span>REI 10</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="11"><span>REI 11</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="12"><span>REI 12</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="13"><span>REI 13</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="14"><span>REI 14</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="15"><span>REI 15</span></label>
+                    <label class="reiChip"><input type="checkbox" name="regRei" value="16"><span>REI 16</span></label>
+                  </div>
+                  <small class="helpText" id="regReiHelp">Selecciona una o más REDes Educativas asignadas.</small>
+                </div>
+              </div>
+
+              <!-- Aviso informativo para Coordinador -->
+              <div id="regCoordinadorNotice" class="roleNoticeBox" style="display:none;">
+                <span class="roleNoticeIcon">🛡️</span>
+                <div>
+                  <strong>Perfil de Coordinador:</strong>
+                  <p>Tendrá acceso total al sistema (todos los módulos, reportes y configuración de usuarios).</p>
+                </div>
+              </div>
+
+              <button type="submit" class="btn" id="regSubmitBtn">Crear cuenta institucional</button>
+            </form>
+            <p id="regError" class="helpText" style="color:var(--danger); margin-top:10px;"></p>
+            <p id="regSuccess" class="helpText" style="color:var(--ok); margin-top:10px;"></p>
+
+            <div class="authFooterLinks">
+              <button type="button" class="authTextBtn" id="btnBackToLoginFromReg">← Volver a Iniciar sesión</button>
+            </div>
+          </div>
+
+          <!-- VISTA 3: RECUPERAR CONTRASEÑA -->
+          <div id="forgotViewSection" class="authSection" style="display:none;">
+            <h2>Recuperar contraseña</h2>
+            <p class="sub">Ingresa tu correo institucional y te enviaremos un enlace oficial para restablecer tu contraseña.</p>
+            <form id="forgotForm">
+              <div class="field">
+                <label for="forgotEmail">Correo institucional</label>
+                <input type="email" id="forgotEmail" placeholder="ejemplo@ugel03.gob.pe" required>
+              </div>
+              <button type="submit" class="btn" id="forgotSubmitBtn">Enviar enlace de recuperación</button>
+            </form>
+            <p id="forgotError" class="helpText" style="color:var(--danger); margin-top:10px;"></p>
+            <p id="forgotSuccess" class="helpText" style="color:var(--ok); margin-top:10px;"></p>
+
+            <div class="authFooterLinks">
+              <button type="button" class="authTextBtn" id="btnBackToLoginFromForgot">← Volver a Iniciar sesión</button>
+            </div>
+          </div>
+
+          <!-- VISTA 4: VERIFICACIÓN POR CÓDIGO DE 5 DÍGITOS (OTP) -->
+          <div id="verifyOtpSection" class="authSection" style="display:none;">
+            <div class="otpHeaderBadge">
+              <span class="otpBadgeIcon">🔒</span>
+              <span class="otpBadgeText">Verificación de Seguridad UGEL 03</span>
+            </div>
+            <h2>Código de confirmación</h2>
+            <p class="sub">Ingresa el código de 5 dígitos enviado a tu correo institucional:</p>
+            
+            <div class="otpEmailBox">
+              <span class="otpEmailIcon">✉️</span>
+              <span id="otpDisplayEmail" class="otpEmailText">ejemplo@ugel03.gob.pe</span>
+            </div>
+
+            <div class="field" style="margin-top:16px;">
+              <label style="text-align:center;display:block;margin-bottom:8px;font-weight:600;color:var(--navy-900);">Código de 5 dígitos:</label>
+              <div class="otpBoxesRow" id="otpBoxesRow">
+                <input type="text" maxlength="1" class="otpBoxInput" data-otp-idx="0" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code">
+                <input type="text" maxlength="1" class="otpBoxInput" data-otp-idx="1" inputmode="numeric" pattern="[0-9]*">
+                <input type="text" maxlength="1" class="otpBoxInput" data-otp-idx="2" inputmode="numeric" pattern="[0-9]*">
+                <input type="text" maxlength="1" class="otpBoxInput" data-otp-idx="3" inputmode="numeric" pattern="[0-9]*">
+                <input type="text" maxlength="1" class="otpBoxInput" data-otp-idx="4" inputmode="numeric" pattern="[0-9]*">
+              </div>
+            </div>
+
+            <div class="otpSecurityMeta">
+              <span class="otpTimerWrap">⏱️ Vence en: <strong id="otpTimerDisplay">10:00</strong></span>
+              <span class="otpAttemptsWrap">🛡️ Intentos: <strong id="otpAttemptsDisplay">3 restantes</strong></span>
+            </div>
+
+            <button type="button" class="btn" id="btnConfirmOtp" style="margin-top:14px;">Validar y Acceder al Sistema</button>
+            <p id="otpError" class="helpText" style="color:var(--danger); margin-top:10px;"></p>
+            <p id="otpSuccess" class="helpText" style="color:var(--ok); margin-top:10px;"></p>
+            <p class="helpText" style="color:var(--navy-700); font-size:12px; text-align:center; margin-top:8px;">
+              🛡️ Por motivos de seguridad y validación de identidad, el código solo se despacha a la bandeja de entrada de tu correo institucional. Revisa tu buzón y carpeta de correo no deseado (Spam).
+            </p>
+
+            <div class="authFooterLinks">
+              <button type="button" class="authTextBtn" id="btnResendOtp">¿No recibiste el código? Reenviar (<span id="otpCooldownDisplay">60</span>s)</button>
+              <button type="button" class="authTextBtn" id="btnBackFromOtp">← Corregir correo / Volver</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== APLICACIÓN PRINCIPAL (TOP NAVIGATION LAYOUT) ===== -->
+  <div id="app" style="display:none;">
+    <!-- Barra Superior Principal Institucional (Cabecera fija) -->
+    <header id="mainHeader" class="app-header">
+      <div class="topBar">
+        <div class="topBrand">
+          <div class="topLogo">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="8" fill="#12294D" />
+              <path d="M18 5L8 10V18C8 24.5 12.3 30.5 18 32C23.7 30.5 28 24.5 28 18V10L18 5Z" fill="#E0A526" />
+              <path d="M18 7L10 11V18C10 23.5 13.5 28.5 18 30C22.5 28.5 26 23.5 26 18V11L18 7Z" fill="#0B1B36" />
+              <path d="M18 12L21 16L18 20L15 16L18 12Z" fill="#FFFFFF" />
+              <circle cx="18" cy="23" r="2" fill="#E0A526" />
+            </svg>
+          </div>
+          <div class="topTitles">
+            <h1 class="systemTitle">Sistematización AGEBRE- 2026</h1>
+            <span class="systemSubtitle">UGEL 03 · Sistematización y reportes de avance</span>
+          </div>
+        </div>
+
+        <div class="topActions">
+          <!-- Botón de Módulos (al lado de la vista En Línea) -->
+          <button type="button" class="btnTopModulo" id="topModulosBtn"
+            title="Ir al selector de aplicaciones (Módulos)">
+            <span class="btnIcon">⊞</span> Módulos
+          </button>
+
+          <!-- Pastilla de estado de conexión -->
+          <span id="connectionStatusPill" class="connPill connecting" title="Estado de la conexión">
+            <span class="connDot"></span>
+            <span class="connLabel">Conectando…</span>
+          </span>
+
+          <!-- Botones de acción rápida (retirados por requerimiento institucional) -->
+          <button type="button" class="btnTopQuick" id="topExportBtn" title="Opciones de exportación rápida"
+            style="display:none;">
+            <span class="btnIcon">⬇</span> Exportar
+          </button>
+          <button type="button" class="btnTopPrimary" id="topRegistrarBtn" title="Registrar nueva ficha de monitoreo"
+            style="display:none;">
+            <span class="btnIcon">＋</span> Registrar ficha
+          </button>
+
+          <!-- Campana de Alertas (retirada) -->
+          <button type="button" class="topBellBtn" id="topBellBtn" title="Alertas pendientes" style="display:none;">
+            <span class="bellIcon">🔔</span>
+            <span class="bellBadge" id="topBellBadge" style="display:none;">0</span>
+          </button>
+
+          <!-- Separador vertical -->
+          <div class="topDivider"></div>
+
+          <!-- Perfil de Usuario con Menú Desplegable de Opciones -->
+          <div class="topUserProfile" id="topUserProfile" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" title="Mi Cuenta y Opciones">
+            <div class="userAvatar" id="topUserAvatar">U</div>
+            <div class="userDetails">
+              <div style="display:flex;align-items:center;gap:4px">
+                <span class="userName" id="topUserName">Cargando...</span>
+                <span class="userDropdownChevron" id="topUserChevron">▾</span>
+              </div>
+              <span class="userBadge" id="topUserBadge">GENERAL</span>
+            </div>
+
+            <!-- Menú Desplegable de Usuario -->
+            <div class="userDropdownMenu" id="userDropdownMenu" style="display:none;" role="menu">
+              <div class="userDropdownHeader">
+                <div class="userDropdownNombre" id="menuUserNombre">Usuario</div>
+                <div class="userDropdownEmail" id="menuUserEmail">cargando...</div>
+                <div class="userDropdownRole" id="menuUserRole">Especialista</div>
+              </div>
+              <div class="userDropdownDivider"></div>
+              <button type="button" class="userDropdownItem" id="btnMenuActualizarDatos" role="menuitem">
+                <span class="userDropdownIcon">👤</span>
+                <div class="userDropdownItemText">
+                  <strong>Actualizar mis datos</strong>
+                  <small>Nombres, celular y cargo</small>
+                </div>
+              </button>
+              <button type="button" class="userDropdownItem" id="btnMenuCambiarClave" role="menuitem">
+                <span class="userDropdownIcon">🔑</span>
+                <div class="userDropdownItemText">
+                  <strong>Cambiar mi contraseña</strong>
+                  <small>Seguridad de acceso</small>
+                </div>
+              </button>
+              <div class="userDropdownDivider"></div>
+              <button type="button" class="userDropdownItem danger" id="btnMenuCerrarSesion" role="menuitem">
+                <span class="userDropdownIcon">🚪</span>
+                <div class="userDropdownItemText">
+                  <strong style="color:#DC2626;">Cerrar sesión</strong>
+                  <small>Salir del sistema de monitoreo</small>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Botón Cerrar Sesión (retirado; ahora integrado exclusivamente en el menú del perfil) -->
+          <button type="button" class="topLogoutBtn" id="topLogoutBtn" title="Cerrar sesión" style="display:none;" aria-hidden="true">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de Sub-Navegación (Tabs Horizontales) -->
+      <nav class="subNavBar app-tabs" id="subNavBar">
+        <button class="navbtn active" data-tab="dashboard"><span class="ic">📊</span> Resumen</button>
+        <button class="navbtn" data-tab="consolidado"><span class="ic">▤</span> Reportes</button>
+        <button class="navbtn" data-tab="registrar"><span class="ic">＋</span> Registrar ficha</button>
+        <button class="navbtn" data-tab="colegios"><span class="ic">🏫</span> Colegios</button>
+        <button class="navbtn" data-tab="directorio"><span class="ic">📋</span> Directorio</button>
+        <button class="navbtn" data-tab="responsables"><span class="ic">👥</span> Responsables</button>
+        <button class="navbtn" data-tab="usuarios" data-admin-only="1"><span class="ic">◈</span> Usuarios</button>
+      </nav>
+      <!-- Línea divisoria dorada institucional -->
+      <div class="goldDivider"></div>
+    </header>
+
+    <!-- Contenedor Principal de la Aplicación -->
+    <div class="appBody app-main">
+      <!-- Alerta de Conexión Lenta / Caída (oculta por defecto) -->
+      <div id="connectionAlert" class="connectionRetryAlert" style="display:none;">
+        <div class="alertInner">
+          <span class="alertIco">⚠️</span>
+          <div class="alertMsg">
+            <strong>La conexión con el servidor está tardando más de lo esperado.</strong>
+            <span>Verifica tu acceso a internet o reintenta la sincronización con el servidor.</span>
+          </div>
+          <button type="button" id="retryConnectionBtn" class="btnRetry">Reintentar</button>
+        </div>
+      </div>
+
+      <!-- Banner de Bienvenida Institucional -->
+      <aside class="welcomeBanner" id="welcomeBanner">
+        <div class="welcomeContent">
+          <h2 class="welcomeTitle">Panel de Monitoreo y Acompañamiento 2026</h2>
+          <p class="welcomeSub">UGEL 03 · DRE Lima Metropolitana · <em>"Sistematización y reportes de avance"</em></p>
+          <div class="welcomeMeta" id="bannerUserInfo">
+            Conectando con el servidor...
+          </div>
+        </div>
+      </aside>
+
+      <!-- Área de Contenido de Pestañas (Scroll natural de ventana) -->
+      <main id="main">
+        <div id="tabContent"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ===== TOAST DE NOTIFICACIONES ===== -->
+  <div id="toast" class="toast"></div>
+
+  <!-- ===== MÓDULO PRINCIPAL (ES6 Modules) ===== -->
+  <!-- Fase 1: precarga del motor de cálculo puro -->
+  <link rel="modulepreload" href="./js/calcEngine.js?v=20261215_v2">
+  <script type="module" src="./js/app.js?v=20261215_v2"></script>
+
+</body>
+
+</html>

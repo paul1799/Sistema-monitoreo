@@ -764,6 +764,8 @@ export const PLANTILLAS_BASE_OFICIALES = {
     tieneVisitas: false,
     tipoVisitas: 'mismos_items',
     visitas: [],
+    tituloTablas: 'DATOS INFORMATIVOS',
+    pdfIncluirTablas: true,
     extras: [
       { id: 'ex_hora_inicio', label: 'Hora de inicio', tipo: 'texto', required: false },
       { id: 'ex_hora_fin', label: 'Hora de fin', tipo: 'texto', required: false }
@@ -799,10 +801,15 @@ export const PLANTILLAS_BASE_OFICIALES = {
     tablas: [
       {
         id: 'tbl_cascada_directivos',
+        autocompletar: 'directivos_colegio',
+        selector: { etiqueta: 'Directivo acompañado', placeholder: '— Seleccione al Director(a) o Subdirector(a) —' },
+        // Registros previos a la lista desplegable (16-12-2026) guardaban una fila f_sub: se sigue mostrando en el PDF
+        filasLegado: [{ id: 'f_sub', etiqueta: 'Subdirector(a) (SD)' }],
         titulo: 'Datos del Director(a) y/o Subdirector(a)',
-        descripcion: 'Equipo de dirección que realiza el acompañamiento al docente (D) Director · (SD) Subdirector',
-        nombreColumnaCategoria: 'Cargo',
+        descripcion: 'Seleccione al directivo que realiza el acompañamiento al docente: (D) Director · (SD) Subdirector.',
+        nombreColumnaCategoria: 'Rol',
         columnas: [
+          { id: 'c_cargo', nombre: 'Cargo', tipo: 'select', campo: 'cargo', opciones: ['Director(a) (D)', 'Subdirector(a) (SD)'] },
           { id: 'c_nombres', nombre: 'Nombres completos', tipo: 'texto' },
           { id: 'c_apellidos', nombre: 'Apellidos completos', tipo: 'texto' },
           { id: 'c_doc', nombre: 'Documento de identidad', tipo: 'texto' },
@@ -810,12 +817,13 @@ export const PLANTILLAS_BASE_OFICIALES = {
           { id: 'c_correo', nombre: 'Correo electrónico', tipo: 'texto' }
         ],
         filas: [
-          { id: 'f_dir', etiqueta: 'Director(a) (D)' },
-          { id: 'f_sub', etiqueta: 'Subdirector(a) (SD)' }
+          { id: 'f_dir', etiqueta: 'Directivo acompañado' }
         ]
       },
       {
         id: 'tbl_cascada_especialista',
+        autocompletar: 'especialista_responsable',
+        selector: { etiqueta: 'Especialista que realiza el monitoreo', placeholder: '— Seleccione al especialista —' },
         titulo: 'Datos del especialista',
         descripcion: 'La fecha de aplicación se registra en "Fecha" y las horas en "Hora de inicio" / "Hora de fin".',
         nombreColumnaCategoria: 'Rol',
@@ -848,6 +856,7 @@ export const PLANTILLAS_BASE_OFICIALES = {
       },
       {
         id: 'tbl_cascada_cierre',
+        ubicacion: 'final',
         titulo: 'Observaciones, recomendaciones y compromisos',
         descripcion: 'Completar al cierre del acompañamiento.',
         nombreColumnaCategoria: 'Registro',
