@@ -601,6 +601,17 @@ export function getActiveJec1erSections(ft = null) {
   return JEC_1ER_SECCIONES;
 }
 
+// Correos: se usa type="text" (no "email") porque el navegador rechaza "ñ" y tildes antes del "@".
+// Patrón propio permisivo: algo@algo.algo, sin espacios. Acepta ñ, Ñ y vocales con tilde.
+const JEC1_EMAIL_PATTERN = '[^@\\s]+@[^@\\s]+\\.[^@\\s]+';
+const JEC1_EMAIL_TITLE = 'Ingrese un correo válido (ej.: nombre.apellido@dominio.com). Se permiten la ñ y tildes.';
+
+/** Texto del contador de condiciones: NA se excluye del denominador. */
+function jec1CondResumenText(condSi, condNa, total = 7) {
+  const aplicables = Math.max(0, total - condNa);
+  return `${condSi} de ${aplicables} condiciones cumplidas` + (condNa > 0 ? ` · ${condNa} NA` : '');
+}
+
 /**
  * Calcula en tiempo real subtotales, puntaje total y nivel obtenido
  * adaptándose automáticamente si el administrador agregó o retiró ítems
@@ -654,11 +665,13 @@ export function calculateJec1erScore(ft = null) {
 
   let condSi = 0;
   let condNo = 0;
+  let condNa = 0;
   (condSec?.items || []).forEach((c, idx) => {
     const condNum = idx + 1;
     const v = String(jec1erState.condiciones[c.id] || jec1erState.condiciones[`c${condNum}`] || jec1erState.condiciones[`cond_${condNum}`] || '').toUpperCase();
     if (v === 'SI') condSi++;
     else if (v === 'NO') condNo++;
+    else if (v === 'NA') condNa++;
   });
 
   return {
@@ -670,6 +683,7 @@ export function calculateJec1erScore(ft = null) {
     nivelInfo,
     condSi,
     condNo,
+    condNa,
     totalCondiciones: (condSec?.items || []).length || 7
   };
 }
@@ -690,7 +704,7 @@ export function renderSubdirectoresRowsHtml(subs = []) {
             <option value="ENCARGADO">ENCARGADO</option>
           </select>
         </td>
-        <td><input type="email" class="jec1-sub-correo" placeholder="correo@ejemplo.com"></td>
+        <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-sub-correo" placeholder="correo@ejemplo.com"></td>
         <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-sub" title="Eliminar subdirector">🗑️</button></td>
       </tr>
     `;
@@ -706,7 +720,7 @@ export function renderSubdirectoresRowsHtml(subs = []) {
           <option value="ENCARGADO" ${s.condicion === 'ENCARGADO' ? 'selected' : ''}>ENCARGADO</option>
         </select>
       </td>
-      <td><input type="email" class="jec1-sub-correo" value="${esc(s.correo || '')}" placeholder="correo@ejemplo.com"></td>
+      <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-sub-correo" value="${esc(s.correo || '')}" placeholder="correo@ejemplo.com"></td>
       <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-sub" title="Eliminar subdirector">🗑️</button></td>
     </tr>
   `).join('');
@@ -766,7 +780,7 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
       <td><input type="text" class="jec1-cp-dni" value="${esc(c.dni || '')}" placeholder="DNI (8 dígitos)" maxlength="8"></td>
       <td><input type="text" class="jec1-cp-tel" value="${esc(c.telefono || '')}" placeholder="Celular"></td>
       <td><input type="text" class="jec1-cp-esp" value="${esc(c.especialidad || '')}" placeholder="Especialidad pedagógica"></td>
-      <td><input type="email" class="jec1-cp-correo" value="${esc(c.correo || '')}" placeholder="correo@ejemplo.com"></td>
+      <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-cp-correo" value="${esc(c.correo || '')}" placeholder="correo@ejemplo.com"></td>
       <td><input type="text" class="jec1-cp-cp" value="${esc(c.cp || `CP ${idx + 1}`)}" placeholder="Ej: CP 01"></td>
       <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-cp" title="Eliminar fila">🗑️</button></td>
     </tr>
@@ -779,7 +793,7 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
       <td><input type="text" class="jec1-ct-dni" value="${esc(c.dni || '')}" placeholder="DNI (8 dígitos)" maxlength="8"></td>
       <td><input type="text" class="jec1-ct-tel" value="${esc(c.telefono || '')}" placeholder="Celular"></td>
       <td><input type="text" class="jec1-ct-esp" value="${esc(c.especialidad || '')}" placeholder="Especialidad"></td>
-      <td><input type="email" class="jec1-ct-correo" value="${esc(c.correo || '')}" placeholder="correo@ejemplo.com"></td>
+      <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-ct-correo" value="${esc(c.correo || '')}" placeholder="correo@ejemplo.com"></td>
       <td><input type="text" class="jec1-ct-ct" value="${esc(c.ct || `CT ${idx + 1}`)}" placeholder="Ej: CT 01"></td>
       <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-ct" title="Eliminar fila">🗑️</button></td>
     </tr>
@@ -822,6 +836,9 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
             </button>
             <button type="button" class="jec1-cond-btn ${val === 'NO' ? 'active-no' : ''}" data-cond-id="${it.id}" data-val="NO" title="No cumple la condición">
               NO
+            </button>
+            <button type="button" class="jec1-cond-btn ${val === 'NA' ? 'active-na' : ''}" data-cond-id="${it.id}" data-val="NA" title="No aplica (no suma ni resta)">
+              NA
             </button>
           </div>
         </div>
@@ -1068,7 +1085,7 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
               </div>
               <div class="jec1-form-group">
                 <label for="jec1_dir_correo">Correo Electrónico</label>
-                <input type="email" id="jec1_dir_correo" class="jec1-input" value="${esc(jec1erState.director.correo)}" placeholder="correo@ejemplo.com">
+                <input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" id="jec1_dir_correo" class="jec1-input" value="${esc(jec1erState.director.correo)}" placeholder="correo@ejemplo.com">
               </div>
             </div>
           </div>
@@ -1166,12 +1183,12 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
               <span>📋</span> 01 ASPECTO: CONDICIONES (VERIFICACIÓN INICIAL)
             </h3>
             <span class="formSecCount" id="jec1_cond_resumen" style="font-weight:700; color:#15803d; background:#dcfce7; padding:0.3rem 0.75rem; border-radius:6px;">
-              ${scoreData.condSi} de 7 condiciones cumplidas
+              ${jec1CondResumenText(scoreData.condSi, scoreData.condNa, scoreData.totalCondiciones)}
             </span>
           </div>
           <div class="jec1-section-body">
             <p style="font-size:0.85rem; color:#64748b; margin-top:0; margin-bottom:1rem;">
-              Verificación de condiciones iniciales para el adecuado inicio del año escolar en el Modelo JEC. Evaluación: <strong>SÍ</strong> o <strong>NO</strong>.
+              Verificación de condiciones iniciales para el adecuado inicio del año escolar en el Modelo JEC. Evaluación: <strong>SÍ</strong>, <strong>NO</strong> o <strong>NA</strong> (No aplica: no se cuenta como cumplida ni como no cumplida).
             </p>
             ${condicionesItemsHtml}
           </div>
@@ -1253,7 +1270,7 @@ export function renderJec1erForm(host, ft, state, dbNs, currentUser, navigate, i
         <!-- ─── BARRA INFERIOR FIJA FLOTANTE (ESTILO GESTIÓN ESCOLAR / JEC 2DO MOMENTO) ─── -->
         <div class="formBottomBar">
           <div class="regProgressBadge" id="regProgressBadge">
-            Avance: <strong>${scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo)} de 44</strong> ítems respondidos (${Math.round(((scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo)) / 44) * 100)}%)
+            Avance: <strong>${scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo + scoreData.condNa)} de 44</strong> ítems respondidos (${Math.round(((scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo + scoreData.condNa)) / 44) * 100)}%)
           </div>
           <button type="button" class="btn secondary" id="cancelFormBtn">Cancelar</button>
           <button type="submit" class="btn" id="saveFormBtn">${isEditing ? 'Actualizar Ficha JEC (1er Momento)' : 'Guardar Ficha JEC (1er Momento)'}</button>
@@ -1532,7 +1549,7 @@ function attachJec1erEvents(host, ft, state, currentUser, navigate, isEditing) {
             <option value="ENCARGADO">ENCARGADO</option>
           </select>
         </td>
-        <td><input type="email" class="jec1-sub-correo" placeholder="correo@ejemplo.com"></td>
+        <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-sub-correo" placeholder="correo@ejemplo.com"></td>
         <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-sub" title="Eliminar subdirector">🗑️</button></td>
       `;
       subTbody.appendChild(tr);
@@ -1558,7 +1575,7 @@ function attachJec1erEvents(host, ft, state, currentUser, navigate, isEditing) {
         <td><input type="text" class="jec1-cp-dni" placeholder="DNI (8 dígitos)" maxlength="8"></td>
         <td><input type="text" class="jec1-cp-tel" placeholder="Celular"></td>
         <td><input type="text" class="jec1-cp-esp" placeholder="Especialidad pedagógica"></td>
-        <td><input type="email" class="jec1-cp-correo" placeholder="correo@ejemplo.com"></td>
+        <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-cp-correo" placeholder="correo@ejemplo.com"></td>
         <td><input type="text" class="jec1-cp-cp" value="CP ${idx + 1}" placeholder="Ej: CP 01"></td>
         <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-cp" title="Eliminar fila">🗑️</button></td>
       `;
@@ -1585,7 +1602,7 @@ function attachJec1erEvents(host, ft, state, currentUser, navigate, isEditing) {
         <td><input type="text" class="jec1-ct-dni" placeholder="DNI (8 dígitos)" maxlength="8"></td>
         <td><input type="text" class="jec1-ct-tel" placeholder="Celular"></td>
         <td><input type="text" class="jec1-ct-esp" placeholder="Especialidad"></td>
-        <td><input type="email" class="jec1-ct-correo" placeholder="correo@ejemplo.com"></td>
+        <td><input type="text" inputmode="email" spellcheck="false" pattern="${JEC1_EMAIL_PATTERN}" title="${JEC1_EMAIL_TITLE}" class="jec1-ct-correo" placeholder="correo@ejemplo.com"></td>
         <td><input type="text" class="jec1-ct-ct" value="CT ${idx + 1}" placeholder="Ej: CT 01"></td>
         <td style="text-align:center;"><button type="button" class="jec1-btn-del jec1-del-ct" title="Eliminar fila">🗑️</button></td>
       `;
@@ -1629,28 +1646,32 @@ function attachJec1erEvents(host, ft, state, currentUser, navigate, isEditing) {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       const condId = btn.dataset.condId;
-      const val = btn.dataset.val; // 'SI' or 'NO'
+      const val = btn.dataset.val; // 'SI', 'NO' o 'NA'
+      const activeCls = val === 'SI' ? 'active-si' : (val === 'NO' ? 'active-no' : 'active-na');
       if (!condId) return;
 
       const group = btn.closest('.jec1-opt-group');
       if (jec1erState.condiciones[condId] === val) {
         jec1erState.condiciones[condId] = null;
-        btn.classList.remove('active-si', 'active-no');
+        btn.classList.remove('active-si', 'active-no', 'active-na');
       } else {
         jec1erState.condiciones[condId] = val;
         if (group) {
-          group.querySelectorAll('.jec1-cond-btn').forEach(b => b.classList.remove('active-si', 'active-no'));
+          group.querySelectorAll('.jec1-cond-btn').forEach(b => b.classList.remove('active-si', 'active-no', 'active-na'));
         }
-        btn.classList.add(val === 'SI' ? 'active-si' : 'active-no');
+        btn.classList.add(activeCls);
       }
 
       // Actualizar contador de condiciones
       let condSi = 0;
+      let condNa = 0;
       JEC_1ER_CONDICIONES_ITEMS.forEach(c => {
-        if (String(jec1erState.condiciones[c.id] || '').toUpperCase() === 'SI') condSi++;
+        const cv = String(jec1erState.condiciones[c.id] || '').toUpperCase();
+        if (cv === 'SI') condSi++;
+        else if (cv === 'NA') condNa++;
       });
       const resBadge = host.querySelector('#jec1_cond_resumen');
-      if (resBadge) resBadge.textContent = `${condSi} de 7 condiciones cumplidas`;
+      if (resBadge) resBadge.textContent = jec1CondResumenText(condSi, condNa, JEC_1ER_CONDICIONES_ITEMS.length);
     });
   });
 
@@ -1836,7 +1857,7 @@ function updateLiveScoreUI(host) {
   // Actualizar contador en la barra fija inferior flotante
   const progBadge = host.querySelector('#regProgressBadge');
   if (progBadge) {
-    const respondidos = scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo);
+    const respondidos = scoreData.totalItemsRespondidos + (scoreData.condSi + scoreData.condNo + scoreData.condNa);
     const totalItemsCount = scoreData.totalItems + scoreData.totalCondiciones;
     const pctTotal = totalItemsCount > 0 ? Math.round((respondidos / totalItemsCount) * 100) : 0;
     progBadge.innerHTML = `Avance: <strong>${respondidos} de ${totalItemsCount}</strong> ítems respondidos (${pctTotal}%)`;
@@ -1945,6 +1966,10 @@ export function collectJec1erFormData(host, ft, isEdit = false) {
       host.querySelectorAll('.jec1-cond-btn.active-no').forEach(b => {
         const cid = b.dataset.condId;
         if (cid) jec1erState.condiciones[cid] = 'NO';
+      });
+      host.querySelectorAll('.jec1-cond-btn.active-na').forEach(b => {
+        const cid = b.dataset.condId;
+        if (cid) jec1erState.condiciones[cid] = 'NA';
       });
       host.querySelectorAll('.jec1-circle-btn.active-1').forEach(b => {
         const iid = b.dataset.itemId;
@@ -2095,6 +2120,7 @@ export function collectJec1erFormData(host, ft, isEdit = false) {
       nivelColor: scoreData.nivelInfo.color,
       nivelDescripcion: scoreData.nivelInfo.descripcion,
       condicionesCumplidas: scoreData.condSi,
+      condicionesNoAplica: scoreData.condNa,
       totalCondiciones: 7,
 
       recomendaciones,

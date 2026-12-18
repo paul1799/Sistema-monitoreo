@@ -414,6 +414,12 @@
   color: #dc2626;
 }
 
+.jec1-cond-btn[data-val="NA"] {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #64748b;
+}
+
 .jec1-cond-btn:hover {
   transform: scale(1.06);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
@@ -432,6 +438,14 @@
   border-color: #b91c1c !important;
   color: #ffffff !important;
   box-shadow: 0 3px 10px rgba(220, 38, 38, 0.45) !important;
+  transform: scale(1.04);
+}
+
+.jec1-cond-btn.active-na {
+  background: #64748b !important;
+  border-color: #475569 !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(100, 116, 139, 0.45) !important;
   transform: scale(1.04);
 }
 

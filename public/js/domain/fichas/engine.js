@@ -193,6 +193,7 @@ export function calcScore(respuestas, fichaType) {
     let secCount = 0;
     let secSi    = 0;
     let secPuntos = 0;
+    let secNa = 0; // NA en Condiciones JEC 1er: se excluye del denominador
 
     const isCondSec = isJec1er && (sIdx === 0 || sec.id?.includes('cond') || /condici[oó]n/i.test(sec.nombre || ''));
     const isRubricSec = isJec1er && !isCondSec;
@@ -239,12 +240,14 @@ export function calcScore(respuestas, fichaType) {
       if (vLower === 'si' || vLower === 'sí') {
         secSi++;
         conteo_si_global++;
+      } else if (isCondSec && vLower === 'na') {
+        secNa++;
       }
     }
 
     return {
       nombre:    sec.nombre,
-      pct:       secCount > 0 ? (isCondSec ? Math.round((secSi / (sec.items || []).length) * 100) : Math.round((secScore / secCount) * 100)) : null,
+      pct:       secCount > 0 ? (isCondSec ? Math.round((secSi / Math.max(1, (sec.items || []).length - secNa)) * 100) : Math.round((secScore / secCount) * 100)) : null,
       answered:  secCount,
       total:     (sec.items || []).length,
       conteo_si: secSi,

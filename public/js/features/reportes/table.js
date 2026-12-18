@@ -303,13 +303,19 @@ export function buildDetail(s) {
         ? Number(s.condicionesCumplidas)
         : (s.respuestasCondiciones ? Object.values(s.respuestasCondiciones).filter(v => (typeof v === 'object' ? v?.valor : v) === 'SI').length : (s.respuestas || []).filter(r => (r.id?.startsWith('c') || r.id?.startsWith('cond_')) && String(r.valor).toUpperCase() === 'SI').length);
 
+      const condNoAplica = (s.condicionesNoAplica !== undefined && s.condicionesNoAplica !== null)
+        ? Number(s.condicionesNoAplica) || 0
+        : (s.respuestasCondiciones
+          ? Object.entries(s.respuestasCondiciones).filter(([k, v]) => /^c\d+$/.test(k) && String(typeof v === 'object' && v !== null ? v.valor : v).toUpperCase() === 'NA').length
+          : 0);
+
       jecNivelBanner = `
         <div style="margin-bottom:14px;padding:14px 16px;border-radius:8px;background:var(--surface-card,#ffffff);border:1px solid var(--border-soft,#e2e8f0);box-shadow:0 1px 3px rgba(0,0,0,0.05)">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px">
             <div>
               <span style="font-size:11px;font-weight:700;color:var(--text-muted,#64748b);text-transform:uppercase;letter-spacing:0.5px">Nivel de Implementación del MSE JEC · 1er Monitoreo (Inicio)</span>
               <div style="font-size:17px;font-weight:800;color:var(--text-main,#0f172a);margin-top:2px">${esc(nivelStr)} (${puntaje} / ${maxPts} pts · ${pct}%)</div>
-              <div style="font-size:12px;color:var(--text-muted,#64748b);margin-top:2px;font-weight:600">Verificación Inicial: <strong>${condCumplidas} de 7 condiciones cumplidas</strong></div>
+              <div style="font-size:12px;color:var(--text-muted,#64748b);margin-top:2px;font-weight:600">Verificación Inicial: <strong>${condCumplidas} de ${7 - condNoAplica} condiciones cumplidas${condNoAplica > 0 ? ` · ${condNoAplica} NA` : ''}</strong></div>
             </div>
             <div>
               <span class="badge ${esc(estadoCls)}" style="font-size:13px;padding:6px 14px;font-weight:800;background:${estadoColor};color:#ffffff">${esc(nivelStr)}</span>

@@ -646,6 +646,7 @@ export async function exportJec1erFichaPdf(sub, fichaType, colegio = null, downl
   const condResp = sub.respuestasCondiciones || sub.condiciones || {};
   let condSi = 0;
   let condNo = 0;
+  let condNa = 0;
 
   const condRows = JEC_1ER_CONDICIONES_ITEMS.map((c, idx) => {
     const rawVal = condResp[c.id];
@@ -660,8 +661,10 @@ export async function exportJec1erFichaPdf(sub, fichaType, colegio = null, downl
     }
     const isSi = valStr === 'SI' || valStr === 'SÍ';
     const isNo = valStr === 'NO';
+    const isNa = valStr === 'NA';
     if (isSi) condSi++;
     else if (isNo) condNo++;
+    else if (isNa) condNa++;
 
     const makeCheckCell = (active, color) => {
       if (active) {
@@ -681,14 +684,15 @@ export async function exportJec1erFichaPdf(sub, fichaType, colegio = null, downl
       c.texto,
       makeCheckCell(isSi, [5, 150, 105]),
       makeCheckCell(isNo, [220, 38, 38]),
+      makeCheckCell(isNa, [100, 116, 139]),
       hallazgo || '—'
     ];
   });
 
   condRows.push([
     {
-      content: `TOTAL CONDICIONES CUMPLIDAS: ${condSi} de ${JEC_1ER_CONDICIONES_ITEMS.length}  ·  NO CUMPLE: ${condNo}`,
-      colSpan: 5,
+      content: `TOTAL CONDICIONES CUMPLIDAS: ${condSi} de ${JEC_1ER_CONDICIONES_ITEMS.length - condNa}  ·  NO CUMPLE: ${condNo}` + (condNa > 0 ? `  ·  NO APLICA: ${condNa}` : ''),
+      colSpan: 6,
       styles: {
         halign: 'right',
         fontStyle: 'bold',
@@ -703,14 +707,15 @@ export async function exportJec1erFichaPdf(sub, fichaType, colegio = null, downl
     title: 'V. 01 ASPECTO: CONDICIONES PREVIAS DE INICIO DEL AÑO ESCOLAR',
     subtitle: 'Verificación del cumplimiento de condiciones de infraestructura, mobiliario, materiales y personal.',
     minHeight: 60,
-    tableHeaders: ['N.°', 'Condición / Criterio de Verificación', 'Sí', 'No', 'Hallazgos / Evidencias'],
+    tableHeaders: ['N.°', 'Condición / Criterio de Verificación', 'Sí', 'No', 'NA', 'Hallazgos / Evidencias'],
     tableRows: condRows,
     columnStyles: {
       0: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
       1: { halign: 'left', cellWidth: 260, fontSize: 7.2 },
       2: { halign: 'center', cellWidth: 26 },
       3: { halign: 'center', cellWidth: 26 },
-      4: { halign: 'left', cellWidth: 177, fontSize: 7 }
+      4: { halign: 'center', cellWidth: 26 },
+      5: { halign: 'left', cellWidth: 151, fontSize: 7 }
     },
     headStyles: {
       fillColor: [18, 41, 77],
