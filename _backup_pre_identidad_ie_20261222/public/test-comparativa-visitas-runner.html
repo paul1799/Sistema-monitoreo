@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test Runner: Evolución por visita</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+  <pre id="out" style="background:#0f172a;color:#e2e8f0;padding:12px;font-size:12px">Iniciando…</pre>
+  <div id="fixtureHost"></div>
+  <script type="module">
+    import { renderConsolidadoTab, filtrosReporte } from './js/features/reportes/index.js?v=20261215_v2';
+    const out = document.getElementById('out');
+    const res = [];
+    const ok = (name, cond, det = '') => { res.push(`${cond ? 'PASS' : 'FAIL'} · ${name}${det ? ' · ' + det : ''}`); };
+    window.__cmpResults = res;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    try {
+      const mockFt = {
+        id: 'ft_cmp_test', nombre: 'Ficha de prueba por visitas', tipoRespuesta: 'si_no', tieneVisitas: true,
+        secciones: [{ nombre: 'S1', items: [{ id: 'i1', texto: 'a' }, { id: 'i2', texto: 'b' }, { id: 'i3', texto: 'c' }] }]
+      };
+      const subs = [];
+      const mk = (id, inst, red, visita, sis) => subs.push({
+        id, fichaTypeId: 'ft_cmp_test', institucion: inst, colegioId: 'c_' + inst, ugel: 'UGEL 03', red, fecha: '2026-0' + (visita + 5) + '-10', visita,
+        respuestas: ['i1', 'i2', 'i3'].map((k, i) => ({ id: k, valor: i < sis ? 'si' : 'no' }))
+      });
+      mk('a1', 'IE <b>Alfa</b>', 'RED 01', 1, 1); mk('a2', 'IE <b>Alfa</b>', 'RED 01', 2, 2); mk('a3', 'IE <b>Alfa</b>', 'RED 01', 3, 3);
+      mk('b1', 'IE Beta', 'RED 02', 1, 3); mk('b2', 'IE Beta', 'RED 02', 2, 1);
+      mk('g2', 'IE Gamma', 'RED 02', 2, 2);
+      // Caso real reportado: misma I.E. "31" con claves distintas entre visitas
+      // (V1 con colegioId del padrón; V2 sin colegioId y con otro código modular)
+      mk('d1', '31', 'RED 01', 1, 3);
+      mk('d2', '31', 'RED 01', 2, 2);
+      delete subs[subs.length - 1].colegioId;
+      subs[subs.length - 1].codigoModular = '0999999';
+      subs[subs.length - 2].colegioId = 'c_31';
+      const padron = [{ id: 'c_31', ie: '31 REPUBLICA DEL PERU', codigoLocal: '123456', rei: '01', ugel: 'UGEL 03' }];
+      const state = { fichaTypes: [mockFt], submissions: subs, colegios: padron, users: [], responsables: [], currentUser: { uid: 'u1', email: 'admin@test' } };
+      const getFichaType = (id) => state.fichaTypes.find(f => f.id === id) || null;
+      const host = document.getElementById('fixtureHost');
+      renderConsolidadoTab(host, state, getFichaType, {}, true, () => {}, state.currentUser);
+      await wait(300);
+      const btn = document.getElementById('btnComparativaVisitas');
+      ok('Botón existe en #downloadActionBar', !!(btn && btn.closest('#downloadActionBar')));
+      ok('Botón habilitado con ficha concreta', btn && !btn.disabled, 'tipo=' + filtrosReporte.tipo);
+      ok('Botón renombrado a "Evolución"', btn && btn.textContent.trim() === '📈 Evolución', JSON.stringify(btn && btn.textContent.trim()));
+      const redBefore = filtrosReporte.red;
+      btn.click();
+      await wait(300);
+      const modal = document.getElementById('cmpVisModal');
+      ok('Modal abierto', !!modal);
+      const h3 = modal && modal.querySelector('#cmpVisTitle');
+      ok('Título "Evolución — <ficha>"', h3 && h3.textContent.includes('Evolución — Ficha de prueba por visitas'), h3 && h3.textContent);
+      const pdfBtn = modal && modal.querySelector('#cmpVisPdf');
+      ok('Botón Descargar PDF habilitado', pdfBtn && !pdfBtn.disabled);
+      // Espiar doc.save para no descargar y conservar el PDF
+      window.__pdfSaved = null;
+      if (window.jspdf && window.jspdf.jsPDF) {
+        window.jspdf.jsPDF.API.save = function (name) { window.__pdfSaved = { name, url: URL.createObjectURL(this.output('blob')), pages: this.getNumberOfPages() }; return this; };
+      }
+      pdfBtn.click();
+      ok('PDF muestra "Generando…"', pdfBtn.disabled && pdfBtn.textContent.includes('Generando'));
+      for (let i = 0; i < 50 && !window.__pdfSaved; i++) await wait(100);
+      ok('PDF generado (doc.save llamado)', !!window.__pdfSaved, window.__pdfSaved ? `${window.__pdfSaved.name} · ${window.__pdfSaved.pages} pág.` : 'no');
+      ok('Nombre de archivo EVOLUCION_<FICHA>_TODAS_<fecha>.pdf', window.__pdfSaved && /^EVOLUCION_FICHA_DE_PRUEBA_POR_VISITAS_TODAS_\d{4}-\d{2}-\d{2}\.pdf$/.test(window.__pdfSaved.name));
+      await wait(100);
+      ok('Botón PDF restaurado', !pdfBtn.disabled && pdfBtn.textContent.includes('Descargar PDF'));
+      const txt = modal ? modal.innerText : '';
+      ok('Bloque 1 presente', txt.includes('Evolución por visita'));
+      ok('Bloque 2 (REI=Todas) presente', txt.includes('Por REI'));
+      ok('Bloque 3 presente', txt.includes('Por institución'));
+      const rows1 = modal.querySelectorAll('.cmpVisBlock:first-of-type tbody tr');
+      ok('3 filas V1/V2/V3', rows1.length === 3, 'filas=' + rows1.length);
+      ok('Escape de HTML en nombre IE', modal.innerHTML.includes('IE &lt;b&gt;Alfa&lt;/b&gt;') && !modal.querySelector('.cmpVisInstName b'));
+      ok('Flechas de variación', /▲|▼/.test(txt));
+      ok('filtrosReporte.red intacto', filtrosReporte.red === redBefore, JSON.stringify(filtrosReporte.red));
+      const rows31 = Array.from(modal.querySelectorAll('#cmpVisInstBody tr')).filter(tr => /\b31\b/.test(tr.querySelector('th') ? tr.querySelector('th').textContent : ''));
+      ok('I.E. "31" en una sola fila (V1 + V2)', rows31.length === 1 && rows31[0].querySelectorAll('td')[0].textContent.includes('100%') && rows31[0].querySelectorAll('td')[1].textContent.includes('67%'), 'filas=' + rows31.length);
+      ok('Usa el nombre del padrón', rows31.length === 1 && rows31[0].textContent.includes('31 REPUBLICA DEL PERU'));
+      ok('Δ calculado para "31"', rows31.length === 1 && rows31[0].textContent.includes('-33'));
+      const v1Ies = modal.querySelector('.cmpVisBlock tbody tr td:nth-of-type(2)');
+      ok('N° I.E. V1 sin duplicar', v1Ies && v1Ies.textContent.trim() === '3', v1Ies && v1Ies.textContent.trim());
+      const reiRows = modal.querySelectorAll('[data-cmp-rei]');
+      ok('Filas por REI = 2', reiRows.length === 2, 'n=' + reiRows.length);
+      reiRows[1].click();
+      await wait(300);
+      const sel = modal.querySelector('#cmpVisRei');
+      ok('Clic en fila REI filtra a RED 02', sel && sel.value === '02');
+      ok('Bloque 2 oculto con REI concreta', !modal.innerText.includes('2. Por REI'));
+      const instRows = modal.querySelectorAll('#cmpVisInstBody tr');
+      ok('IE de RED 02 = 2', instRows.length === 2, 'n=' + instRows.length);
+      const search = modal.querySelector('#cmpVisSearch');
+      search.value = 'gamma'; search.dispatchEvent(new Event('input'));
+      ok('Buscador filtra', modal.querySelectorAll('#cmpVisInstBody tr').length === 1);
+      res.push('SNAPSHOT V1/V2/V3: ' + Array.from(modal.querySelectorAll('.cmpVisBlock'))[0].innerText.replace(/\s+/g, ' ').slice(0, 400));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await wait(50);
+      ok('Esc cierra el modal', !document.getElementById('cmpVisModal'));
+      ok('body.modal-open retirado', !document.body.classList.contains('modal-open'));
+      ok('filtrosReporte.red intacto tras cerrar', filtrosReporte.red === redBefore);
+      // Reabrir y cerrar con clic fuera
+      document.getElementById('btnComparativaVisitas').click();
+      await wait(200);
+      const ov = document.getElementById('cmpVisModal');
+      ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      ok('Clic fuera cierra', !document.getElementById('cmpVisModal'));
+    } catch (e) {
+      res.push('ERROR: ' + (e && e.stack || e));
+    }
+    out.textContent = res.join('\n');
+    window.__cmpDone = true;
+  </script>
+</body>
+</html>

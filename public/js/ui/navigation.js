@@ -97,6 +97,8 @@ export function setupNavigation(state, renderFn) {
         dbNs: null,
         isAdmin: false,
         onConfirm: async (cfg) => {
+          cfg.state = state;
+          cfg.colegios = state.colegios;
           const statsList = (state.submissions || []).map(s => {
             const ft = (state.fichaTypes || []).find(f => f.id === s.fichaTypeId);
             const st = ft ? computeStats(s, ft) : { pct: null };

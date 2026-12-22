@@ -29,7 +29,7 @@ import { isFichaJec } from '../../jec-monitoreo.js';
 import { isFichaCebeGestion } from '../../cebe-gestion.js';
 import { isFichaPriteGestion } from '../../prite-gestion.js';
 import { exportEvolucionVisitasPdf } from './evolucion-pdf.js?v=20261215_cmp2';
-import { buildColegioIndex, matchColegio } from '../../ui/colegios-tab.js';
+import { crearIdentidadIE } from '../../core/utils/colegio-identidad.js';
 
 const MODAL_ID = 'cmpVisModal';
 const VISITAS = [1, 2, 3];
@@ -105,61 +105,6 @@ function levelClass(lbl) {
   return 'cmpVisLvlNone';
 }
 
-/**
- * Agrupador de fichas por institución educativa.
- * Una misma I.E. puede llegar con claves distintas entre visitas (p. ej. V1 con colegioId
- * y V2 sin él, colegioId de otro registro del padrón, o sin código modular). Por eso cada
- * ficha aporta TODAS sus claves (id del padrón → código modular/local → nombre normalizado
- * + UGEL) y las fichas que comparten alguna clave se unen en un solo grupo (union-find).
- */
-function createInstGrouper(state) {
-  const idx = buildColegioIndex(state);
-  const parent = new Map();
-  const find = (k) => {
-    let r = k;
-    while (parent.get(r) !== r) r = parent.get(r);
-    let c = k;
-    while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n; }
-    return r;
-  };
-  const add = (k) => { if (!parent.has(k)) parent.set(k, k); };
-  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(rb, ra); };
-
-  function keysFor(s) {
-    let col = null;
-    try { col = matchColegio(s, idx); } catch (_) { col = null; }
-    const keys = [];
-    const ugel = normalizeText((col && col.ugel) || s.ugel || 'UGEL 03');
-    if (col && col.id) keys.push('col:' + col.id);
-    else if (s.colegioId) keys.push('col:' + s.colegioId);
-    const codMod = normalizeText((col && col.codigoModular) || s.codigoModular || s.codModular || s.cod_mod || '');
-    if (codMod) keys.push('mod:' + codMod);
-    const codLoc = normalizeText((col && col.codigoLocal) || s.codigoLocal || s.codLocal || s.cod_local || '');
-    if (codLoc) keys.push('loc:' + codLoc);
-    [s.institucion, col && col.ie].forEach(n => {
-      const nn = normalizeInstName(n || '');
-      if (nn) {
-        keys.push('name:' + nn + '|' + ugel);
-        // Variante sin prefijos "IE" / "N°" ("I.E. N° 31" ≡ "31")
-        const core = nn.replace(/^ie\s+/, '').replace(/^n\s+(?=\d)/, '').trim();
-        if (core && core !== nn) keys.push('name:' + core + '|' + ugel);
-      }
-    });
-    if (!keys.length) keys.push('sub:' + (s.id || Math.random().toString(36).slice(2)));
-    return { keys, col };
-  }
-
-  return {
-    /** Registra la ficha y devuelve una función que resuelve su grupo final */
-    register(s) {
-      const { keys, col } = keysFor(s);
-      keys.forEach(add);
-      for (let i = 1; i < keys.length; i++) union(keys[0], keys[i]);
-      return { resolve: () => find(keys[0]), col, primary: keys[0] };
-    }
-  };
-}
-
 /** Lista de fichas (mismo criterio que el catálogo de Reportes: activas + alcance + unificación EBR/JEC) */
 function buildFichaOptions(state, getFichaType, uDoc, isUserAdmin, deps) {
   let list = (state.fichaTypes || []).filter(isFichaActiva);
@@ -212,7 +157,7 @@ function summarize(res) {
   const d = res.dist || { logrado: 0, proceso: 0, inicio: 0, none: 0 };
   return {
     n,
-    ies: res.instCount || 0,
+    ies: 0, // se completa en compute() con la agrupación por I.E.
     avg: res.avgPct,
     logrado: d.logrado, proceso: d.proceso, inicio: d.inicio, none: d.none,
     pLogrado: pctOf(d.logrado, n), pProceso: pctOf(d.proceso, n), pInicio: pctOf(d.inicio, n)
@@ -312,17 +257,17 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
     }
 
     // Bloque 3: por institución (agrupación unificada entre visitas)
-    const grouper = createInstGrouper(state);
+    const ident = crearIdentidadIE(state.submissions, state.colegios);
     const regs = [];
     results.forEach((res, idx) => {
-      res.statsList.forEach(x => regs.push({ x, idx, tFt: res.targetFt || ft, reg: grouper.register(x.s) }));
+      res.statsList.forEach(x => regs.push({ x, idx, tFt: res.targetFt || ft }));
     });
     const instMap = new Map();
-    regs.forEach(({ x, idx, tFt, reg }) => {
+    regs.forEach(({ x, idx, tFt }) => {
       {
         const s = x.s;
-        const k = reg.resolve();
-        const col = reg.col;
+        const k = ident.clave(s);
+        const col = ident.colegio(s);
         if (!instMap.has(k)) {
           instMap.set(k, {
             key: k,
@@ -348,10 +293,12 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
     // Diagnóstico: I.E. cuyas fichas llegaron con claves distintas y se unificaron
     try {
       const primaries = new Map();
-      regs.forEach(({ reg }) => {
-        const g = reg.resolve();
+      regs.forEach(({ x }) => {
+        const s = x.s;
+        const g = ident.clave(s);
         if (!primaries.has(g)) primaries.set(g, new Set());
-        primaries.get(g).add(reg.primary);
+        primaries.get(g).add(s.colegioId ? 'col_' + s.colegioId
+          : normalizeInstName(s.institucion || '') + '|' + normalizeText(s.ugel || 'UGEL 03'));
       });
       const merged = Array.from(primaries.entries()).filter(([, set]) => set.size > 1)
         .map(([g, set]) => ({ ie: (instMap.get(g) || {}).nombre || g, claves: Array.from(set).join(' | ') }));

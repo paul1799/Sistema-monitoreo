@@ -22,6 +22,7 @@ import { isFichaCebeGestion } from '../cebe-gestion.js';
 import { isFichaPriteGestion } from '../prite-gestion.js';
 
 import { exportConsolidadoReportPdfV2 } from './consolidado-v2.js';
+import { crearIdentidadIE } from '../core/utils/colegio-identidad.js';
 
 function plural(count, singular, pluralForm) {
   return count === 1 ? `${count} ${singular}` : `${count} ${pluralForm}`;
@@ -39,7 +40,11 @@ export async function exportConsolidadoReportPdfV1(statsList, fichaType, filters
     : `REPORTE CONSOLIDADO — ${(fichaType ? fichaType.nombre.toUpperCase() : 'MONITOREO')}`;
 
   const totalFichas = statsList.length;
-  const instCount = new Set(statsList.map(x => x.s.institucion || '')).size;
+  const ident = crearIdentidadIE(
+    downloadConfig.state?.submissions?.length ? downloadConfig.state.submissions : statsList.map(x => x.s),
+    downloadConfig.colegios || downloadConfig.state?.colegios || []
+  );
+  const instCount = new Set(statsList.map(x => ident.clave(x.s))).size;
   const withPct = statsList.filter(x => x.st.pct !== null);
   const avgPct = withPct.length ? Math.round(withPct.reduce((a, x) => a + x.st.pct, 0) / withPct.length) : '—';
 

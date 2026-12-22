@@ -57,5 +57,7 @@ export function unlockBodyScroll() {
 export function forceResetBodyScroll() {
   _activeModalCount = 0;
   document.body.classList.remove('modal-open');
+  // Bloqueo directo que usa el panel de filtros de Reportes
+  document.body.style.overflow = '';
 }
 

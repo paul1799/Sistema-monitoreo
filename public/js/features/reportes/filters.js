@@ -21,6 +21,7 @@ import {
   resolveDirectorName,
   isFichaActiva
 } from '../../core/utils/index.js';
+import { crearIdentidadIE } from '../../core/utils/colegio-identidad.js';
 import { isSubmissionInUserScope, getUserAssignedReis, getUserAssignedModalidades, isFichaTypeInUserScope, getScopedColegios } from '../../core/user-scope.js?v=20261119_v14';
 import {
   setAppState,
@@ -992,11 +993,16 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
 
   const withPct = statsList.filter(x => x.st.pct !== null);
   const avgPct = withPct.length ? Math.round(withPct.reduce((a, x) => a + x.st.pct, 0) / withPct.length) : null;
-  const instCount = new Set(statsList.map(x => {
-    const normInst = normalizeInstName(x.s.institucion || '');
-    const normUgel = normalizeText(x.s.ugel || 'UGEL 03');
-    return x.s.colegioId ? ('col_' + x.s.colegioId) : (normInst + '|' + normUgel);
-  })).size;
+  // Identidad común de I.E.: se arma con todas las fichas para no depender de los filtros
+  // Se calcula solo si se lee (esta función se llama muchas veces solo para contar fichas)
+  let instCountMemo = null;
+  const contarInstituciones = () => {
+    if (instCountMemo === null) {
+      const ident = crearIdentidadIE(state?.submissions?.length ? state.submissions : submissions, state?.colegios);
+      instCountMemo = new Set(statsList.map(x => ident.clave(x.s))).size;
+    }
+    return instCountMemo;
+  };
 
   const dist = { logrado: 0, proceso: 0, inicio: 0, none: 0 };
   statsList.forEach(x => {
@@ -1034,7 +1040,7 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
     }
   });
 
-  return { subs, statsList, instCount, avgPct, dist, withPct, targetFt, isAllMode, hasInvalidDates };
+  return { subs, statsList, get instCount() { return contarInstituciones(); }, avgPct, dist, withPct, targetFt, isAllMode, hasInvalidDates };
 }
 
 export function countFichasForCard(typeId, submissions, filters, state, getFichaType, user = null, isAdmin = null) {
@@ -2330,8 +2336,26 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
         if (isEbrExport) {
           const vNum = Number(filtrosReporte.visita);
           const subsVisita = statsList.map(x => x.s || x).filter(s => getMomentoVisitaEbr(s) === vNum);
-          await exportarTableroEBRCompleto(subsVisita, vNum, state.colegios || [], state, {
-            excluirConvenio: Boolean(filtrosReporte.excluirConvenio)
+          // Universo del tablero: padrón en el alcance del usuario (especialista → sus REI) y REI elegida
+          const isAdminTab = (typeof isAdmin === 'boolean')
+            ? isAdmin
+            : ((typeof window !== 'undefined' && typeof window.isAdmin === 'function') ? window.isAdmin() : false);
+          const uDocTab = state?.currentUserRoleDoc ||
+            (typeof window !== 'undefined' && window.state?.currentUserRoleDoc) ||
+            (() => {
+              try {
+                const uid = user?.uid || (typeof window !== 'undefined' && window.currentUser?.uid);
+                if (uid) {
+                  const raw = sessionStorage.getItem('agebre_user_doc_' + uid);
+                  if (raw) return JSON.parse(raw);
+                }
+              } catch (_) {}
+              return null;
+            })();
+          const colegiosTablero = (!isAdminTab && uDocTab) ? getScopedColegios(state, uDocTab, false) : (state.colegios || []);
+          await exportarTableroEBRCompleto(subsVisita, vNum, colegiosTablero, state, {
+            excluirConvenio: Boolean(filtrosReporte.excluirConvenio),
+            red: filtrosReporte.red || ''
           });
           const momTxt = vNum === 3 ? 'Tercer' : (vNum === 2 ? 'Segundo' : 'Primer');
           showToast(`✓ Tablero EBR generado: Visita ${vNum} (${momTxt} momento)`);
@@ -2395,6 +2419,7 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
           cfg.getFichaType = getFichaType;
           cfg.fichaTypes = state.fichaTypes;
           cfg.colegios = state.colegios;
+          cfg.state = state;
           if (!isAllMode && isFichaDocenteReporte(ft)) {
             cfg.fileName = buildDocenteReportFileName(ft, filtrosReporte.visita, 'pdf', 'REPORTE_');
           }

@@ -78,6 +78,14 @@
       ok('Escape de HTML en nombre IE', modal.innerHTML.includes('IE &lt;b&gt;Alfa&lt;/b&gt;') && !modal.querySelector('.cmpVisInstName b'));
       ok('Flechas de variación', /▲|▼/.test(txt));
       ok('filtrosReporte.red intacto', filtrosReporte.red === redBefore, JSON.stringify(filtrosReporte.red));
+      // Misma identidad en la tabla y el contador de Reportes (detrás del modal)
+      // Tabla "Resumen por institución": la que tiene la columna "N° visitas"
+      const tablaInst = Array.from(host.querySelectorAll('table')).find(t => t.textContent.includes('N° visitas'));
+      const filasRep31 = Array.from(tablaInst ? tablaInst.querySelectorAll('tbody tr') : [])
+        .filter(tr => /^31\b/.test((tr.cells[0]?.textContent || '').trim()));
+      ok('Reportes: "31" en una sola fila', filasRep31.length === 1, 'filas=' + filasRep31.length);
+      const contadorIes = (host.querySelector('#secRegistradasPanel h3') || {}).textContent || '';
+      ok('Reportes: el contador de IE no cuenta "31" doble (4)', /\(4 IEs monitoreadas\)/.test(contadorIes), contadorIes.replace(/\s+/g, ' ').trim());
       const rows31 = Array.from(modal.querySelectorAll('#cmpVisInstBody tr')).filter(tr => /\b31\b/.test(tr.querySelector('th') ? tr.querySelector('th').textContent : ''));
       ok('I.E. "31" en una sola fila (V1 + V2)', rows31.length === 1 && rows31[0].querySelectorAll('td')[0].textContent.includes('100%') && rows31[0].querySelectorAll('td')[1].textContent.includes('67%'), 'filas=' + rows31.length);
       ok('Usa el nombre del padrón', rows31.length === 1 && rows31[0].textContent.includes('31 REPUBLICA DEL PERU'));

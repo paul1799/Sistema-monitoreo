@@ -1,4 +1,5 @@
 import { calcScore, puntajeItem, estadoPorRegla, LEGADO_A_ESCALA, buildResponseValMap, resolveItemValue } from './calcEngine.js?v=20261123_v7';
+import { crearIdentidadIE } from './core/utils/colegio-identidad.js';
 import { computeStats } from './ui/scoring.js';
 /*  */import { isFichaCoordPedagogico, isFichaCoordTutoriaJec, isFichaMaterialesCebe } from './calc/detectors.js?v=20261120_v11';
 import { MATERIALES_CEBE_SECCIONES } from './domain/fichas/catalogo-base.js';
@@ -230,10 +231,11 @@ export function getRubricasNivelDataset(statsList, ft) {
   return agg;
 }
 
-export function getCoberturaDataset(statsList, colegios) {
+export function getCoberturaDataset(statsList, colegios, submissions = null) {
   // Simplificado: colegios en padron vs fichas registradas
   const totalColegios = colegios ? colegios.length : 0;
-  const colegiosMonitoreados = new Set(statsList.map(x => x.s.colegioId || (x.s.institucion ? x.s.institucion.trim().toLowerCase() : null)).filter(Boolean)).size;
+  const ident = crearIdentidadIE(submissions || statsList.map(x => x.s), colegios);
+  const colegiosMonitoreados = new Set(statsList.filter(x => x.s.colegioId || x.s.institucion).map(x => ident.clave(x.s))).size;
   return { total: totalColegios, monitoreados: colegiosMonitoreados, faltan: Math.max(0, totalColegios - colegiosMonitoreados) };
 }
 

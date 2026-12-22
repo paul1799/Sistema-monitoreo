@@ -12,6 +12,7 @@ import {
   normalizeReiNumber,
   cleanForFirestore
 } from '../../core/utils/index.js?v=20261126_v2';
+import { vincularColegioFicha } from '../../core/utils/colegio-identidad.js';
 import { filasTablaParaGuardar } from './tablas-autocompletar.js';
 import {
   getAppState,
@@ -101,11 +102,13 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
       let submissionToken = isEdit ? editingSubmissionId : ((form && form.dataset.submissionId) || genId());
       if (form) form.dataset.submissionId = submissionToken;
 
+      // Vínculo definitivo con el padrón (descarta un colegioId residual de otro colegio)
+      const colegioIdFicha = vincularColegioFicha(ebrData, ebrData.colegioId || regSelectedColegioId || null, activeState.colegios);
+
       const fallbackResp = (currentUser && (currentUser.nombre || currentUser.displayName || currentUser.email)) || '';
       let finalResp = (ebrData.responsable && ebrData.responsable.trim()) || '';
-      if (!finalResp && (ebrData.colegioId || regSelectedColegioId)) {
-        const cId = ebrData.colegioId || regSelectedColegioId;
-        const col = (activeState.colegios || []).find(c => c.id === cId);
+      if (!finalResp && colegioIdFicha) {
+        const col = (activeState.colegios || []).find(c => c.id === colegioIdFicha);
         if (col) {
           const rCol = getResponsableForColegio(col, ft, activeState);
           if (rCol && rCol !== 'Por asignar' && !rCol.includes('compartida') && rCol !== '—') {
@@ -125,7 +128,7 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
 
       const docData = {
         ...ebrData,
-        colegioId: ebrData.colegioId || regSelectedColegioId || null,
+        colegioId: colegioIdFicha,
         responsable: finalResp,
         createdBy: isEdit ? (editingSubmissionData?.createdBy || currentUser.uid) : currentUser.uid,
         createdAt: isEdit ? (editingSubmissionData?.createdAt || Date.now()) : Date.now(),
@@ -156,6 +159,11 @@ export async function onSubmitRegistro(e, ft, state, dbNs, currentUser, navigate
         }
       } catch (syncErr) {
         console.warn('Error sincronizando directorio desde ficha EBR:', syncErr);
+      }
+
+      // Aviso no bloqueante: se muestra cuando termina el aviso de guardado para que no lo tape
+      if (!colegioIdFicha && (activeState.colegios || []).length) {
+        setTimeout(() => showToast('⚠ La I.E. no está vinculada al padrón: edita la ficha y elígela de la lista.'), 3000);
       }
 
       const targetId = isEdit ? editingSubmissionId : submissionToken;

@@ -32,6 +32,8 @@ import { getEbrSeccionesForVisita } from '../ebr-gestion.js';
 import { JEC_SECCIONES, JEC_3ER_SECCIONES } from '../jec-monitoreo.js';
 import { JEC_1ER_SECCIONES } from '../jec-1er-monitoreo.js';
 import { computeItemAgg } from '../reportes-datos.js';
+import { crearIdentidadIE } from '../core/utils/colegio-identidad.js';
+import { isColegioConvenioOParroquial } from '../core/utils/index.js?v=20261215_v2';
 
 function getCoordinatorCell(s, ft) {
   const extras = Array.isArray(s?.extras) ? s.extras : [];
@@ -74,7 +76,11 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
     : `REPORTE CONSOLIDADO — ${(fichaType ? fichaType.nombre.toUpperCase() : 'MONITOREO')}`;
 
   const totalFichas = statsList.length;
-  const instCount = new Set(statsList.map(x => x.s.institucion || '').filter(Boolean)).size;
+  // Identidad común de I.E. (mismas cifras que la pantalla de Reportes)
+  const padron = downloadConfig.colegios || (downloadConfig.state && downloadConfig.state.colegios) || [];
+  const fichasContexto = downloadConfig.state?.submissions?.length ? downloadConfig.state.submissions : statsList.map(x => x.s);
+  const ident = crearIdentidadIE(fichasContexto, padron);
+  const instCount = new Set(statsList.map(x => ident.clave(x.s))).size;
   const withPct = statsList.filter(x => x.st && x.st.pct !== null && x.st.pct !== undefined);
   const avgPct = withPct.length ? Math.round(withPct.reduce((a, x) => a + x.st.pct, 0) / withPct.length) : '—';
 
@@ -147,7 +153,6 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
       const CONTENT_WIDTH = pageW - 2 * margin;
 
       // 1. TARJETAS KPI EN UNA FILA CON FRANJA INFERIOR DE COLOR
-      const padron = downloadConfig.colegios || (downloadConfig.state && downloadConfig.state.colegios) || [];
       const isEbrSpecial = isFichaEbrGestionEscolar(fichaType);
       const isCebeSpecial = isFichaCebeGestion(fichaType);
       const isPriteSpecial = isFichaPriteGestion(fichaType);
@@ -194,8 +199,20 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
           const qd = String(filters.distrito).toLowerCase();
           targetCols = targetCols.filter(c => String(c.distrito || '').toLowerCase().includes(qd));
         }
+        if (filters.tipoGestion) {
+          targetCols = targetCols.filter(c => c.tipoGestion === filters.tipoGestion);
+        }
+
+        // Quitar registros duplicados del padrón (misma I.E.)
+        const idsTarget = new Set(targetCols.map(c => c.id));
+        targetCols = targetCols.filter(c => {
+          if (!c.id) return true;
+          const idCanon = ident.idCanonico(c.id);
+          return idCanon === c.id || !idsTarget.has(idCanon);
+        });
 
         const executedColIds = new Set();
+        const clavesEmparejadas = new Set();
         const executedExtra = new Set();
         const tById = new Map();
         const tByCode = new Map();
@@ -209,15 +226,25 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
 
         statsList.forEach(x => {
           const s = x.s;
-          let mCol = null;
-          if (s.colegioId && tById.has(s.colegioId)) mCol = tById.get(s.colegioId);
+          let mCol = tById.get(ident.colegio(s)?.id) || null;
+          if (mCol) { /* resuelto por la identidad común */ }
+          else if (s.colegioId && tById.has(s.colegioId)) mCol = tById.get(s.colegioId);
           else if (s.codigoLocal && tByCode.has(String(s.codigoLocal).trim().toLowerCase())) mCol = tByCode.get(String(s.codigoLocal).trim().toLowerCase());
           else if (s.codigoModular && tByCode.has(String(s.codigoModular).trim().toLowerCase())) mCol = tByCode.get(String(s.codigoModular).trim().toLowerCase());
           else if (s.institucion && tByIe.has(String(s.institucion).trim().toLowerCase())) mCol = tByIe.get(String(s.institucion).trim().toLowerCase());
 
-          if (mCol) executedColIds.add(mCol.id);
-          else executedExtra.add(s.colegioId || (s.institucion ? s.institucion.trim().toLowerCase() : ''));
+          if (mCol) {
+            executedColIds.add(mCol.id);
+            clavesEmparejadas.add(ident.clave(s));
+          } else executedExtra.add(ident.clave(s));
         });
+        clavesEmparejadas.forEach(k => executedExtra.delete(k));
+
+        // "Excluir Convenio / Parroquial": misma regla que el panel de Reportes
+        // (se quitan del universo los de Convenio/Parroquial que no tienen ficha en este reporte)
+        if (filters.excluirConvenio) {
+          targetCols = targetCols.filter(c => !isColegioConvenioOParroquial(c) || Boolean(c.id && executedColIds.has(c.id)));
+        }
 
         const numExec = executedColIds.size + executedExtra.size;
         const iesExec = Math.max(numExec, instCount);

@@ -5,7 +5,8 @@
    ========================================================================= */
 
 import { normalizarPersona } from './exportarMatriz.js?v=20260930_v4';
-import { isColegioConvenioOParroquial } from './core/utils/index.js?v=20261215_v2';
+import { crearIdentidadIE } from './core/utils/colegio-identidad.js';
+import { isColegioConvenioOParroquial, normalizeReiNumber, normalizeText } from './core/utils/index.js?v=20261215_v2';
 import {
   INSTRUMENTO_EBR,
   valorANumericoEbr
@@ -183,7 +184,7 @@ export async function exportarTableroEBRCompleto(submissions, visita, colegios, 
   wb.modified = new Date();
 
   // 1. Obtener universo de todas las IE EBR del ámbito (Regla 4.3)
-  const iesEbr = _obtenerColegiosEBR(colegios, fichasVisita, Boolean(options && options.excluirConvenio));
+  const iesEbr = _obtenerColegiosEBR(colegios, fichasVisita, Boolean(options && options.excluirConvenio), (options && options.red) || '');
 
   // 2. Mapear cada IE con su ficha (si existe) y datos de director
   const filasGenerales = _prepararFilasGenerales(iesEbr, fichasVisita, state, v);
@@ -1003,7 +1004,7 @@ function _construirHojaDocentes(ws, tableName, momentoKey, filasGenerales, titul
 
 // ─── Preparación y Enriquecimiento de Datos ──────────────────────────────────
 
-function _obtenerColegiosEBR(colegios, fichasVisita = [], excluirConvenio = false) {
+function _obtenerColegiosEBR(colegios, fichasVisita = [], excluirConvenio = false, red = '') {
   const lista = colegios || [];
   const ebr = lista.filter(c => {
     const mod = String(c.modalidad || '').toUpperCase().trim();
@@ -1014,6 +1015,18 @@ function _obtenerColegiosEBR(colegios, fichasVisita = [], excluirConvenio = fals
   });
 
   let result = ebr.length > 0 ? ebr : lista;
+
+  // REI elegida en los filtros: misma comparación que el panel de Reportes (por número de REI)
+  const redFiltro = String(red || '').trim();
+  if (redFiltro) {
+    const filterReiNum = normalizeReiNumber(redFiltro);
+    const qRed = normalizeText(redFiltro);
+    result = result.filter(c => {
+      const colReiNum = normalizeReiNumber(c.rei || c.red);
+      if (filterReiNum && colReiNum) return colReiNum === filterReiNum;
+      return normalizeText(c.rei || c.red || '').includes(qRed);
+    });
+  }
 
   if (excluirConvenio) {
     const subsArr = Array.isArray(fichasVisita) ? fichasVisita : [];
@@ -1041,17 +1054,33 @@ function _obtenerColegiosEBR(colegios, fichasVisita = [], excluirConvenio = fals
 }
 
 function _prepararFilasGenerales(colegiosEbr, submissions, state, visita) {
-  return colegiosEbr.map(col => {
+  // Cada visita se exporta aparte: la identidad de I.E. se arma con todas las fichas
+  const ident = crearIdentidadIE(
+    state?.submissions?.length ? state.submissions : submissions,
+    state?.colegios?.length ? state.colegios : colegiosEbr
+  );
+  const directas = colegiosEbr.map(col => {
     const codLocalCol = String(col.codigoLocal || '').trim();
     const ieNomCol = String(col.ie || '').trim().toLowerCase();
 
-    const sub = submissions.find(s => {
+    return submissions.find(s => {
       const codSub = String(s.ie?.codigoLocal || s.codigoLocal || s.codigoModular || '').trim();
       if (codLocalCol && codSub && codLocalCol === codSub) return true;
       if (s.colegioId && col.id && s.colegioId === col.id) return true;
       const ieSub = String(s.institucion || '').trim().toLowerCase();
       return ieNomCol && ieSub && ieNomCol === ieSub;
     });
+  });
+  // Segundo intento por identidad común, sin repetir una ficha ya puesta en otra fila
+  const usadas = new Set(directas.filter(Boolean));
+
+  return colegiosEbr.map((col, i) => {
+    let sub = directas[i];
+    if (!sub && col.id) {
+      const idCanon = ident.idCanonico(col.id);
+      sub = submissions.find(s => !usadas.has(s) && ident.colegio(s)?.id === idCanon);
+      if (sub) usadas.add(sub);
+    }
 
     const tieneFicha = !!sub;
 

@@ -15,6 +15,7 @@ import {
   isFichaActiva,
   isColegioConvenioOParroquial
 } from '../../core/utils/index.js?v=20261215_v2';
+import { crearIdentidadIE, nombreBaseIE } from '../../core/utils/colegio-identidad.js';
 import { isFichaTypeInUserScope, getScopedColegios, getUserAssignedReis } from '../../core/user-scope.js?v=20261119_v14';
 import {
   setAppState,
@@ -208,6 +209,13 @@ export function renderConsolidadoTab(container, state, getFichaType, dbNs, isAdm
     activeFilterLabel = `${ftName}${visStr}${reiStr}`;
   }
 
+  // Esta vista se reconstruye al llegar datos nuevos: si el panel de filtros estaba abierto
+  // se conserva abierto; si no, se libera el desplazamiento de la página
+  const drawerPrevio = document.getElementById('reportFiltersDrawer');
+  const drawerAbierto = Boolean(drawerPrevio && drawerPrevio.classList.contains('open'));
+  const drawerScroll = drawerAbierto ? (drawerPrevio.querySelector('.reportDrawerBody')?.scrollTop || 0) : 0;
+  document.body.style.overflow = drawerAbierto ? 'hidden' : '';
+
   container.innerHTML = `
     <!-- Barra superior de Reportes con disparador de filtros visible en la parte superior izquierda -->
     <div class="reportTopbarWithTrigger" id="reportTopbarWithTrigger">
@@ -227,10 +235,10 @@ export function renderConsolidadoTab(container, state, getFichaType, dbNs, isAdm
     </div>
 
     <!-- Backdrop oscuro del drawer lateral -->
-    <div id="reportFiltersDrawerBackdrop" class="reportFiltersDrawerBackdrop"></div>
+    <div id="reportFiltersDrawerBackdrop" class="reportFiltersDrawerBackdrop${drawerAbierto ? ' open' : ''}"></div>
 
     <!-- Drawer Lateral Deslizante con Tipo de Ficha y Filtros -->
-    <aside id="reportFiltersDrawer" class="reportFiltersDrawer" aria-label="Filtros y Selección de Ficha">
+    <aside id="reportFiltersDrawer" class="reportFiltersDrawer${drawerAbierto ? ' open' : ''}" aria-label="Filtros y Selección de Ficha">
       <div class="reportDrawerHeader">
         <div class="drawerHeaderLeft">
           <div class="drawerHeaderIcon">⚙️</div>
@@ -272,6 +280,11 @@ export function renderConsolidadoTab(container, state, getFichaType, dbNs, isAdm
   if (secTipo) secTipo.innerHTML = renderSection1Html(state, getFichaType, user, isAdmin);
 
   renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, user);
+
+  if (drawerScroll) {
+    const cuerpoDrawer = container.querySelector('.reportDrawerBody');
+    if (cuerpoDrawer) cuerpoDrawer.scrollTop = drawerScroll;
+  }
 
   // Listener para barra compacta flotante al hacer scroll
   const handleScroll = () => {
@@ -603,10 +616,10 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
 
   // Resumen por institución
   const byInst = {};
+  // Identidad común de I.E.: se arma con todas las fichas para no depender de los filtros
+  const ident = crearIdentidadIE(state?.submissions?.length ? state.submissions : statsList.map(x => x.s), state?.colegios);
   statsList.forEach(x => {
-    const normInst = normalizeInstName(x.s.institucion || '');
-    const normUgel = normalizeText(x.s.ugel || 'UGEL 03');
-    const baseKey = x.s.colegioId ? ('col_' + x.s.colegioId) : (normInst + '|' + normUgel);
+    const baseKey = ident.clave(x.s);
     // Group by institution (y ficha type solo en modo general)
     const key = isAllMode ? (baseKey + '|' + x.s.fichaTypeId) : baseKey;
 
@@ -632,6 +645,20 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
     if (x.s.institucion && x.s.institucion.length > (byInst[key].institucion || '').length) {
       byInst[key].institucion = x.s.institucion;
     }
+  });
+
+  // Colegios distintos con el mismo nombre: se muestra el código local para distinguirlos
+  const filasPorNombre = {};
+  Object.values(byInst).forEach(g => {
+    const k = (isAllMode ? g.fichaTypeId : '') + '|' + nombreBaseIE(g.institucion);
+    (filasPorNombre[k] = filasPorNombre[k] || []).push(g);
+  });
+  Object.values(filasPorNombre).filter(filas => filas.length > 1).forEach(filas => {
+    filas.forEach(g => {
+      const col = ident.colegio(g.visitas[0].s);
+      const conCodigo = g.visitas.map(v => v.s).find(s => s.ie?.codigoLocal || s.codigoLocal);
+      g.codLocal = col?.codigoLocal || conCodigo?.ie?.codigoLocal || conCodigo?.codigoLocal || 'sin código';
+    });
   });
 
   const instRows = Object.values(byInst).sort((a, b) => (a.institucion || '').localeCompare(b.institucion || '')).map(g => {
@@ -696,9 +723,10 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
 
     const totalVisitas = g.visitas.length;
 
+    const codTag = g.codLocal ? '<br><small style="color:var(--text-muted);font-weight:600">Cód. local: ' + esc(g.codLocal) + '</small>' : '';
     const displayInst = isAllMode
-      ? esc(g.institucion) + '<br><small style="color:var(--text-muted);font-weight:600">' + esc(g.fichaTypeNombre) + '</small>'
-      : esc(g.institucion);
+      ? esc(g.institucion) + codTag + '<br><small style="color:var(--text-muted);font-weight:600">' + esc(g.fichaTypeNombre) + '</small>'
+      : esc(g.institucion) + codTag;
 
     return '<tr><td>' + displayInst + '</td><td>' + esc(g.red || '—') + '</td><td>' + esc(g.ugel || '—') + '</td>' +
       '<td><div class="visitasBadgesHorizWrap" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><strong>' + totalVisitas + '</strong>' + visitBadges + '</div></td><td>' + fmtDate(last.s.fecha) + '</td>' +
@@ -786,6 +814,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
         <td style="text-align:center;font-weight:700;color:var(--text-600);font-size:12px;width:36px">${rowNum}</td>
         <td>
           <div style="font-weight:700;color:var(--navy-900);font-size:12.5px;line-height:1.3">${esc(g.institucion)}</div>
+          ${g.codLocal ? `<small style="display:block;font-size:10.5px;color:var(--text-500)">Cód. local: ${esc(g.codLocal)}</small>` : ''}
           ${g.red ? `<div style="font-size:10.5px;color:var(--text-500);margin-top:1px">RED: ${esc(g.red)}</div>` : ''}
           ${coordListHtml}
         </td>
@@ -927,6 +956,14 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
     const isEbrOrEbeGestion = Boolean(ft && (isFichaEbrGestionEscolar(ft) || isFichaCebeGestion(ft) || isFichaPriteGestion(ft)));
     const excluirConvenioActivo = isEbrOrEbeGestion && Boolean(filtrosReporte.excluirConvenio);
 
+    // Quitar registros duplicados del padrón (misma I.E.): queda el canónico, si está en la lista
+    const idsTarget = new Set(targetColegios.map(c => c.id));
+    targetColegios = targetColegios.filter(c => {
+      if (!c.id) return true;
+      const idCanon = ident.idCanonico(c.id);
+      return idCanon === c.id || !idsTarget.has(idCanon);
+    });
+
     // 3. Identificar colegios que han sido ejecutados (tienen al menos una ficha registrada)
     const executedColIds = new Set();
     const executedExtraKeys = new Set();
@@ -941,10 +978,13 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       if (c.ie) targetByIe.set(normalizeInstName(c.ie), c);
     });
 
+    const clavesEmparejadas = new Set();
     statsList.forEach(x => {
       const s = x.s;
-      let matchedCol = null;
-      if (s.colegioId && targetById.has(s.colegioId)) {
+      let matchedCol = targetById.get(ident.colegio(s)?.id) || null;
+      if (matchedCol) {
+        // Resuelto por la identidad común
+      } else if (s.colegioId && targetById.has(s.colegioId)) {
         matchedCol = targetById.get(s.colegioId);
       } else if (s.codigoLocal && targetByCode.has(normalizeText(s.codigoLocal))) {
         matchedCol = targetByCode.get(normalizeText(s.codigoLocal));
@@ -956,11 +996,13 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
 
       if (matchedCol) {
         executedColIds.add(matchedCol.id);
+        clavesEmparejadas.add(ident.clave(s));
       } else {
-        const rawKey = s.colegioId ? ('col_' + s.colegioId) : (normalizeInstName(s.institucion || '') + '|' + normalizeText(s.ugel || 'UGEL 03'));
-        executedExtraKeys.add(rawKey);
+        executedExtraKeys.add(ident.clave(s));
       }
     });
+    // Una misma I.E. no puede contarse en los dos conjuntos
+    clavesEmparejadas.forEach(k => executedExtraKeys.delete(k));
 
     if (excluirConvenioActivo) {
       targetColegios = targetColegios.filter(c => {
@@ -1015,8 +1057,9 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       if (filtrosReporte.hasta && s.fecha && s.fecha > filtrosReporte.hasta) return;
 
       const vNum = getSubmissionVisitaNum(s, ft);
-      let col = null;
-      if (s.colegioId && targetById.has(s.colegioId)) col = targetById.get(s.colegioId);
+      let col = targetById.get(ident.colegio(s)?.id) || null;
+      if (col) { /* resuelto por la identidad común */ }
+      else if (s.colegioId && targetById.has(s.colegioId)) col = targetById.get(s.colegioId);
       else if (s.codigoLocal && targetByCode.has(normalizeText(s.codigoLocal))) col = targetByCode.get(normalizeText(s.codigoLocal));
       else if (s.codigoModular && targetByCode.has(normalizeText(s.codigoModular))) col = targetByCode.get(normalizeText(s.codigoModular));
       else if (s.institucion && targetByIe.has(normalizeInstName(s.institucion))) col = targetByIe.get(normalizeInstName(s.institucion));
@@ -1225,7 +1268,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
                   </button>
                 ` : ''}
                 <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700" title="${iesEjecutadas} instituciones educativas monitoreadas">${iesEjecutadas} Monitoreadas (${statsList.length} Fichas)</span>
-                <span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-weight:700">${allPendingItems.length} Pendientes</span>
+                <span class="badge" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;font-weight:700" title="${initialVisTab === 'ALL' ? 'Pendientes en todas las visitas' : `Pendientes de la ${initialVisTab} (todas las visitas: ${allPendingItems.length})`}">${initialFilteredItems.length} Pendientes${initialVisTab === 'ALL' ? '' : ' ' + initialVisTab}</span>
                 <button type="button" id="btnExportPendientesExcel" class="btn secondary small btnExportExcelTop" title="Exportar lista de pendientes a Excel (.xlsx)">
                   📊 Excel
                 </button>

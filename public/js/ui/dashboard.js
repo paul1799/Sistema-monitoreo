@@ -7,6 +7,7 @@ import { statusFromPct, bar, stackedBar, computeStats, donutChart } from './scor
 import { getDashboardSortAsc, setDashboardSortAsc } from './state.js';
 import { deduplicateTwinSubmissions } from './consolidado.js';
 import { isFichaEbrGestionEscolar } from '../calcEngine.js';
+import { crearIdentidadIE } from '../core/utils/colegio-identidad.js';
 import { getScopedSubmissions, getScopedColegios, getUserAssignedReis, getUserAssignedModalidades } from '../core/user-scope.js';
 
 /* ============================= DASHBOARD (RESUMEN GENERAL) ============================= */
@@ -34,7 +35,8 @@ export function viewDashboard(state, getFichaType, renderFn) {
     return isFichaActiva(ft);
   });
   const totalFichas = cleanSubs.length;
-  const instSet = new Set(cleanSubs.map(s => (s.institucion || '') + '|' + (s.ugel || '')));
+  const ident = crearIdentidadIE(state?.submissions, state?.colegios);
+  const instSet = new Set(cleanSubs.map(s => ident.clave(s)));
 
   let activeFichaTypes = (state?.fichaTypes || []).filter(isFichaActiva);
   if (!isAdmin && userRoleDoc) {
