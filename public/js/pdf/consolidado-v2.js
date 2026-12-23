@@ -32,7 +32,8 @@ import { getEbrSeccionesForVisita } from '../ebr-gestion.js';
 import { JEC_SECCIONES, JEC_3ER_SECCIONES } from '../jec-monitoreo.js';
 import { JEC_1ER_SECCIONES } from '../jec-1er-monitoreo.js';
 import { computeItemAgg } from '../reportes-datos.js';
-import { crearIdentidadIE } from '../core/utils/colegio-identidad.js';
+import { obtenerIdentidadIE } from '../features/reportes/cobertura.js';
+import { normalizeText, normalizeReiNumber } from '../core/utils/text.js';
 import { isColegioConvenioOParroquial } from '../core/utils/index.js?v=20261215_v2';
 
 function getCoordinatorCell(s, ft) {
@@ -79,7 +80,7 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
   // Identidad común de I.E. (mismas cifras que la pantalla de Reportes)
   const padron = downloadConfig.colegios || (downloadConfig.state && downloadConfig.state.colegios) || [];
   const fichasContexto = downloadConfig.state?.submissions?.length ? downloadConfig.state.submissions : statsList.map(x => x.s);
-  const ident = crearIdentidadIE(fichasContexto, padron);
+  const ident = obtenerIdentidadIE(fichasContexto, padron);
   const instCount = new Set(statsList.map(x => ident.clave(x.s))).size;
   const withPct = statsList.filter(x => x.st && x.st.pct !== null && x.st.pct !== undefined);
   const avgPct = withPct.length ? Math.round(withPct.reduce((a, x) => a + x.st.pct, 0) / withPct.length) : '—';
@@ -89,6 +90,7 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
   if (filters.institucion) filtrosAplicados.push(`I.E.: ${filters.institucion}`);
   if (filters.red) filtrosAplicados.push(`RED/REI: ${filters.red}`);
   if (filters.visita) filtrosAplicados.push(`Visita: V${filters.visita}`);
+  if (filters.estado) filtrosAplicados.push(`Estado: ${filters.estado}`);
   if (filters.responsable) filtrosAplicados.push(`Responsable: ${filters.responsable}`);
   if (filters.distrito) filtrosAplicados.push(`Distrito: ${filters.distrito}`);
   if (filters.desde || filters.hasta) filtrosAplicados.push(`Período: ${filters.desde || 'inicio'} a ${filters.hasta || 'fin'}`);
@@ -103,9 +105,11 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
     ? '1 institución educativa'
     : `${plural(instCount, 'institución educativa', 'instituciones educativas')}`;
 
-  const introParagraph = totalFichas > 0
+  const parrafoBase = totalFichas > 0
     ? `El presente documento consolida la información de las visitas de monitoreo registradas en el ${SISTEMA_NOMBRE_OFICIAL} para el año lectivo 2026. Se reporta un total de ${fichaTxt} en ${instTxt}, con un nivel de cumplimiento promedio general del ${avgPct === '—' ? '—' : avgPct + '%'}.`
     : `El presente documento consolida la información de las visitas de monitoreo registradas en el ${SISTEMA_NOMBRE_OFICIAL} para el año lectivo 2026. No se registran visitas de monitoreo para los filtros seleccionados (${filterSubtitle}).`;
+  // Avisos de cobertura (fichas repetidas, IE sin especialista)
+  const introParagraph = [parrafoBase, ...(downloadConfig.notasReporte || [])].join(' ');
 
   // Escala oficial unificada (EBR Gestión Escolar / IPL / EBE / PRITE / Sí-No: Logrado >= 67%, Proceso >= 34%, Inicio < 34%)
   const isJec = isFichaJec(fichaType) || isFichaCoordTutoriaJec(fichaType) || isFichaCoordPedagogico(fichaType) || isFichaEspecialistaJec(fichaType);
@@ -190,10 +194,21 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
           return false;
         };
 
-        let targetCols = padron.filter(c => isModMatch(c, targetMod));
+        // El universo (alcance y responsable) lo calcula Reportes; la identidad usa todo el padrón
+        let targetCols = (downloadConfig.colegiosUniverso || padron).filter(c => isModMatch(c, targetMod));
         if (filters.red) {
+          const reiNum = normalizeReiNumber(filters.red);
           const qr = String(filters.red).toLowerCase();
-          targetCols = targetCols.filter(c => String(c.rei || c.red || '').toLowerCase().includes(qr));
+          targetCols = targetCols.filter(c => {
+            const colRei = normalizeReiNumber(c.rei || c.red);
+            if (reiNum && colRei) return colRei === reiNum;
+            return String(c.rei || c.red || '').toLowerCase().includes(qr);
+          });
+        }
+        if (filters.institucion) {
+          const qi = normalizeText(filters.institucion);
+          targetCols = targetCols.filter(c => [c.ie || c.nombre, c.codigoLocal, c.codigoModular]
+            .some(v => normalizeText(v || '').includes(qi)));
         }
         if (filters.distrito) {
           const qd = String(filters.distrito).toLowerCase();
@@ -247,8 +262,12 @@ export async function exportConsolidadoReportPdfV2(statsList, fichaType, filters
         }
 
         const numExec = executedColIds.size + executedExtra.size;
-        const iesExec = Math.max(numExec, instCount);
-        const totalIesMod = targetCols.length > 0 ? Math.max(targetCols.length, iesExec) : iesExec;
+        // Mismas fórmulas que el panel: por especialista no se usa Math.max
+        const porEspecialista = Boolean(downloadConfig.porEspecialista);
+        const iesExec = porEspecialista ? numExec : Math.max(numExec, instCount);
+        const totalIesMod = porEspecialista
+          ? targetCols.length + executedExtra.size
+          : (targetCols.length > 0 ? Math.max(targetCols.length, iesExec) : iesExec);
         const iesPend = Math.max(0, totalIesMod - iesExec);
         const cobPct = totalIesMod > 0 ? Math.round((iesExec / totalIesMod) * 100) : 0;
 

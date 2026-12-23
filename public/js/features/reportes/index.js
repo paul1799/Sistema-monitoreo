@@ -15,7 +15,8 @@ import {
   isFichaActiva,
   isColegioConvenioOParroquial
 } from '../../core/utils/index.js?v=20261215_v2';
-import { crearIdentidadIE, nombreBaseIE } from '../../core/utils/colegio-identidad.js';
+import { nombreBaseIE } from '../../core/utils/colegio-identidad.js';
+import { obtenerIdentidadIE, esResponsableReal } from './cobertura.js';
 import { isFichaTypeInUserScope, getScopedColegios, getUserAssignedReis } from '../../core/user-scope.js?v=20261119_v14';
 import {
   setAppState,
@@ -110,6 +111,9 @@ import {
   getFilteredColegiosForReportesSearch,
   aplicarFiltrosReporte,
   countFichasForCard,
+  esFichaGestionReporte,
+  obtenerUniversoColegios,
+  construirNotasReporte,
   getPeriodoFechas,
   openReportFiltersDrawer,
   closeReportFiltersDrawer,
@@ -332,7 +336,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
   } catch (_) { }
 
   // 1. Aplicar todos los filtros en el motor central
-  const { subs, statsList, instCount, avgPct, dist, targetFt, isAllMode, hasInvalidDates } = aplicarFiltrosReporte(
+  const { subs, statsList, repetidas, instCount, avgPct, dist, targetFt, isAllMode, hasInvalidDates } = aplicarFiltrosReporte(
     state.submissions,
     filtrosReporte,
     state,
@@ -376,7 +380,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       updateSection2DynamicParts(secFiltros, statsList, instCount, ft, state, getFichaType, dbNs, isAdmin, navigate, user);
     } else {
       secFiltros.innerHTML = renderSection2Html(statsList, instCount, state, getFichaType, user, isAdmin);
-      attachSection2Listeners(secFiltros, state, getFichaType, dbNs, isAdmin, navigate, user, statsList);
+      attachSection2Listeners(secFiltros, state, getFichaType, dbNs, isAdmin, navigate, user, statsList, repetidas);
     }
   }
 
@@ -617,7 +621,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
   // Resumen por institución
   const byInst = {};
   // Identidad común de I.E.: se arma con todas las fichas para no depender de los filtros
-  const ident = crearIdentidadIE(state?.submissions?.length ? state.submissions : statsList.map(x => x.s), state?.colegios);
+  const ident = obtenerIdentidadIE(state?.submissions?.length ? state.submissions : statsList.map(x => x.s), state?.colegios);
   statsList.forEach(x => {
     const baseKey = ident.clave(x.s);
     // Group by institution (y ficha type solo en modo general)
@@ -833,7 +837,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       <div class="sectionRegistradasHead">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <h3 style="margin:0">Fichas registradas · ${totalFichas} <span style="font-size:12.5px;font-weight:500;color:var(--text-600);margin-left:6px">(${instCount} IEs monitoreadas)</span></h3>
-          ${isAdmin && totalFichas > 0 ? `
+          ${isAdmin && (totalFichas > 0 || repetidas.length > 0) ? `
             <button type="button" class="btnLimpiarRegistrosAction" id="btnOpenLimpiarRegistrosModal" title="Opciones para depurar duplicados, seleccionar o vaciar fichas registradas">
               <span style="font-size:13px">🗑️</span> Limpiar registro
             </button>
@@ -896,6 +900,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
   const targetModality = isJecReport ? 'JEC' : (isEbrReport ? 'EBR' : (isPriteReport ? 'PRITE' : (isCebeReport ? 'CEBE' : null)));
 
   let cardsHtml = '';
+  let avisoCoberturaHtml = '';
   let secPendientesHtml = '';
   if (targetModality) {
     const isUserAdmin = (typeof isAdmin === 'boolean')
@@ -915,7 +920,13 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       })();
 
     const assignedReis = (!isUserAdmin && uDoc) ? getUserAssignedReis(uDoc, false) : ['TODAS'];
-    const padron = (!isUserAdmin && uDoc) ? getScopedColegios(state, uDoc, false) : (state.colegios || []);
+    // Gestión Escolar: universo común con las descargas (y solo sus IE si se filtra por responsable)
+    const universo = (!isJecReport && esFichaGestionReporte(ft))
+      ? obtenerUniversoColegios({ state, ft, filters: filtrosReporte, statsList, user, isAdmin: isUserAdmin })
+      : null;
+    const porEspecialista = Boolean(universo && universo.porEspecialista);
+    const padron = universo ? universo.colegios
+      : ((!isUserAdmin && uDoc) ? getScopedColegios(state, uDoc, false) : (state.colegios || []));
 
     // 1. Filtrar padrón según modalidad
     let targetColegios = padron.filter(c => isModalityMatch(c, targetModality));
@@ -1012,8 +1023,11 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
     }
 
     const numEjecutadas = executedColIds.size + executedExtraKeys.size;
-    const iesEjecutadas = Math.max(numEjecutadas, instCount);
-    const totalIesModalidad = targetColegios.length > 0 ? Math.max(targetColegios.length, iesEjecutadas) : iesEjecutadas;
+    // Por especialista no se usa Math.max: taparía las IE pendientes
+    const iesEjecutadas = porEspecialista ? numEjecutadas : Math.max(numEjecutadas, instCount);
+    const totalIesModalidad = porEspecialista
+      ? targetColegios.length + executedExtraKeys.size
+      : (targetColegios.length > 0 ? Math.max(targetColegios.length, iesEjecutadas) : iesEjecutadas);
     const iesPendientes = Math.max(0, totalIesModalidad - iesEjecutadas);
     const coberturaPct = totalIesModalidad > 0 ? Math.round((iesEjecutadas / totalIesModalidad) * 100) : 0;
 
@@ -1041,6 +1055,19 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
         </div>
       </div>
     `;
+
+    // Aviso de lo que no entra en las cifras (fichas repetidas / IE sin especialista)
+    if (universo) {
+      const notas = construirNotasReporte({ state, ft, repetidas, universo, user });
+      if (notas.length) {
+        const pistaAdmin = (isUserAdmin && repetidas.length) ? ' Revisar en "Limpiar registro".' : '';
+        avisoCoberturaHtml = `
+          <div class="avisoCobertura" style="margin:14px 0 0;padding:8px 12px;border:1px solid #fde68a;border-radius:8px;background:#fffbeb;color:#92400e;font-size:12px;line-height:1.5;overflow-wrap:anywhere">
+            ${notas.map((n, i) => `<div>ℹ️ ${esc(n + (i === 0 ? pistaAdmin : ''))}</div>`).join('')}
+          </div>
+        `;
+      }
+    }
 
     // 4. Identificar visitas ejecutadas por colegio para la ficha actual
     const visitSubsMap = new Map();
@@ -1109,7 +1136,10 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
         const rawRei = c.rei || c.red || '';
         const reiNum = normalizeReiNumber(rawRei);
         const reiDisplay = reiNum ? String(reiNum).padStart(2, '0') : (rawRei.replace(/^(?:REI|RED)\s*/i, '').trim() || '—');
-        const responsable = getResponsableForColegio(c, ft, state);
+        let responsable = getResponsableForColegio(c, ft, state);
+        if (porEspecialista && !esResponsableReal(responsable) && universo.nombres.has(c.id)) {
+          responsable = universo.nombres.get(c.id);
+        }
         const codigoLocal = c.codigoLocal || '';
         const codigoModular = c.codigoModular || '';
         const distrito = c.distrito || '';
@@ -1153,8 +1183,8 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
       });
     }
 
-    // Filtro activo de responsable en Sección 2
-    if (filtrosReporte.responsable && filtrosReporte.responsable.trim()) {
+    // Filtro activo de responsable en Sección 2 (por especialista la lista ya viene acotada)
+    if (!porEspecialista && filtrosReporte.responsable && filtrosReporte.responsable.trim()) {
       const qResp = normalizeText(filtrosReporte.responsable.trim());
       allPendingItems = allPendingItems.filter(p => normalizeText(p.responsable || '').includes(qResp));
     }
@@ -1426,6 +1456,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
             ${cardsHtml}
           </div>
         </div>
+        ${avisoCoberturaHtml}
       </div>
       ${allTypesSummaryHtml}
       ${!isAllMode ? `<div class="panel"><h3>Reporte por ítem <small>resultado de cada indicador</small></h3>${itemReportHtml}</div>` : ''}
@@ -1440,7 +1471,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
   `;
 
   // Attach handlers in host
-  attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, navigate, user, statsList, ft, isAllMode);
+  attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, navigate, user, statsList, ft, isAllMode, repetidas);
 
   // Restaurar foco y posición del cursor si un input estaba activo
   if (activeId) {
@@ -1455,7 +1486,7 @@ export function renderConsBody(state, getFichaType, dbNs, isAdmin, navigate, cur
 }
 
 
-function attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, navigate, user, statsList = [], ft = null, isAllMode = false) {
+function attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, navigate, user, statsList = [], ft = null, isAllMode = false, repetidas = []) {
   // Botón Limpiar filtros en estado vacío de tabla
   const btnEmptyClear = host.querySelector('#btnEmptyClearFilters');
   if (btnEmptyClear) {
@@ -1633,8 +1664,12 @@ function attachReportHostListeners(host, state, getFichaType, dbNs, isAdmin, nav
     btnLimpiarReg.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      const ident = (!isAllMode && esFichaGestionReporte(ft))
+        ? obtenerIdentidadIE(state?.submissions?.length ? state.submissions : statsList.map(x => x.s), state?.colegios)
+        : null;
       openModalLimpiarRegistros({
-        statsList,
+        statsList: statsList.concat(repetidas.map(r => ({ s: r.s, st: r.st }))),
+        claveIE: ident ? (s) => ident.clave(s) : null,
         ft,
         isAllMode,
         dbNs,

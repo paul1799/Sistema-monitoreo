@@ -19,9 +19,16 @@ import {
   unlockBodyScroll,
   forceResetBodyScroll,
   resolveDirectorName,
-  isFichaActiva
+  isFichaActiva,
+  isColegioConvenioOParroquial
 } from '../../core/utils/index.js';
-import { crearIdentidadIE } from '../../core/utils/colegio-identidad.js';
+import {
+  obtenerIdentidadIE,
+  coincideResponsable,
+  quitarFichasRepetidas,
+  calcularColegiosACargo,
+  construirNotasCobertura
+} from './cobertura.js';
 import { isSubmissionInUserScope, getUserAssignedReis, getUserAssignedModalidades, isFichaTypeInUserScope, getScopedColegios } from '../../core/user-scope.js?v=20261119_v14';
 import {
   setAppState,
@@ -554,6 +561,99 @@ export function isModalityMatch(c, mod) {
   return false;
 }
 
+/** Fichas de Gestión Escolar (EBR, CEBE o PRITE): las únicas con reglas de cobertura */
+export function esFichaGestionReporte(ft) {
+  return Boolean(ft && (isFichaEbrGestionEscolar(ft) || isFichaCebeGestion(ft) || isFichaPriteGestion(ft)));
+}
+
+/**
+ * Universo de colegios de un reporte de Gestión: alcance del usuario, filtros de
+ * ámbito, sin duplicados del padrón y, con filtro de responsable, solo los suyos.
+ */
+export function obtenerUniversoColegios({ state, ft, filters = {}, statsList = [], user = null, isAdmin = null }) {
+  const isUserAdmin = (typeof isAdmin === 'boolean')
+    ? isAdmin
+    : ((typeof window !== 'undefined' && typeof window.isAdmin === 'function') ? window.isAdmin() : false);
+  const uDoc = state?.currentUserRoleDoc ||
+    (typeof window !== 'undefined' && window.state?.currentUserRoleDoc) ||
+    (() => {
+      try {
+        const uid = user?.uid || (typeof window !== 'undefined' && window.currentUser?.uid);
+        if (uid) {
+          const raw = sessionStorage.getItem('agebre_user_doc_' + uid);
+          if (raw) return JSON.parse(raw);
+        }
+      } catch (_) {}
+      return null;
+    })();
+
+  const modalidad = !esFichaGestionReporte(ft) ? null
+    : (isFichaEbrGestionEscolar(ft) ? 'EBR' : (isFichaPriteGestion(ft) ? 'PRITE' : 'CEBE'));
+  let base = ((!isUserAdmin && uDoc) ? getScopedColegios(state, uDoc, false) : (state?.colegios || [])).slice();
+  if (modalidad) base = base.filter(c => isModalityMatch(c, modalidad));
+
+  const reiNum = normalizeReiNumber(filters.red);
+  const qRed = normalizeText(filters.red || '');
+  const qDist = normalizeText(filters.distrito || '');
+  const qInst = normalizeText(filters.institucion || '');
+  const enAmbito = (c) => {
+    if (qRed) {
+      const colRei = normalizeReiNumber(c.rei || c.red);
+      if (reiNum && colRei) { if (colRei !== reiNum) return false; }
+      else if (!normalizeText(c.rei || c.red || '').includes(qRed)) return false;
+    }
+    if (qDist && !normalizeText(c.distrito || '').includes(qDist)) return false;
+    if (filters.tipoGestion && c.tipoGestion !== filters.tipoGestion) return false;
+    return !qInst || [c.ie || c.nombre, c.codigoLocal, c.codigoModular].some(v => normalizeText(v || '').includes(qInst));
+  };
+
+  const ident = obtenerIdentidadIE(state?.submissions?.length ? state.submissions : statsList.map(x => x.s), state?.colegios);
+  // Misma regla de duplicados del padrón que el panel: queda el canónico, si está en la lista
+  const sinDuplicados = (lista) => {
+    const presentes = new Set(lista.map(c => c.id));
+    return lista.filter(c => {
+      if (!c.id) return true;
+      const idCanon = ident.idCanonico(c.id);
+      return idCanon === c.id || !presentes.has(idCanon);
+    });
+  };
+
+  let colegios = sinDuplicados(base.filter(enAmbito));
+  const porEspecialista = Boolean(modalidad && filters.responsable && filters.responsable.trim());
+  if (!porEspecialista) {
+    return { colegios, porEspecialista, sinAsignarIds: new Set(), sinAsignar: [], nombres: new Map() };
+  }
+
+  const aCargo = calcularColegiosACargo({
+    colegios: base,
+    submissionsFicha: getSubmissionsForFichaType(state?.submissions, ft.id, ft),
+    statsList,
+    responsable: filters.responsable.trim(),
+    ident,
+    responsableColegio: (c) => getResponsableForColegio(c, ft, state),
+    responsableFicha: (s) => getSubmissionResponsable(s, state, user)
+  });
+  const sinAsignar = sinDuplicados(colegios.filter(c => aCargo.sinAsignarIds.has(c.id)))
+    .filter(c => !filters.excluirConvenio || !isColegioConvenioOParroquial(c));
+  colegios = colegios.filter(aCargo.incluye);
+
+  return { colegios, porEspecialista, sinAsignarIds: aCargo.sinAsignarIds, sinAsignar, nombres: aCargo.nombres };
+}
+
+/** Avisos (texto plano) de fichas repetidas y de IE sin especialista */
+export function construirNotasReporte({ state, ft, repetidas = [], universo = null, user = null }) {
+  const ident = repetidas.length ? obtenerIdentidadIE(state?.submissions, state?.colegios) : null;
+  return construirNotasCobertura({
+    repetidas: repetidas.map(r => ({
+      nombre: ident.colegio(r.s)?.ie || r.s.institucion || '(Sin nombre)',
+      visita: getSubmissionVisitaNum(r.s, ft),
+      fecha: r.s.fecha,
+      responsable: getSubmissionResponsable(r.s, state, user)
+    })),
+    sinAsignar: (universo?.sinAsignar || []).map(c => c.ie || c.nombre || '(Sin nombre)')
+  });
+}
+
 /**
  * Filtra los envíos que corresponden a una ficha específica considerando alias y unificaciones oficiales
  */
@@ -926,11 +1026,8 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
 
   // 6. Responsable
   if (f.responsable && f.responsable.trim()) {
-    const q = normalizeText(f.responsable.trim());
-    subs = subs.filter(s => {
-      const respName = normalizeText(getSubmissionResponsable(s, state, user));
-      return respName.includes(q);
-    });
+    const q = f.responsable.trim();
+    subs = subs.filter(s => coincideResponsable(getSubmissionResponsable(s, state, user), q));
   }
 
   // 7. Fechas (Desde / Hasta) con validación
@@ -962,6 +1059,22 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
     return { s, st: sFt ? computeStats(s, sFt) : { pct: null, secciones: [] } };
   });
 
+  // Gestión Escolar: una sola ficha por I.E. y visita (antes del filtro de estado)
+  let repetidas = [];
+  const fichaDe = (s) => getFichaType(s.fichaTypeId) || targetFt || s;
+  const esGestion = (x) => esFichaGestionReporte(fichaDe(x.s));
+  if (statsList.filter(esGestion).length > 1) {
+    const depuradas = quitarFichasRepetidas(statsList, {
+      ident: obtenerIdentidadIE(state?.submissions?.length ? state.submissions : submissions, state?.colegios),
+      aplica: esGestion,
+      claveTipo: (x) => (isFichaCebeGestion(fichaDe(x.s)) ? 'CEBE' : (isFichaPriteGestion(fichaDe(x.s)) ? 'PRITE' : 'EBR')),
+      visitaDe: (x) => getSubmissionVisitaNum(x.s, fichaDe(x.s))
+    });
+    statsList = depuradas.statsList;
+    repetidas = depuradas.repetidas;
+    subs = statsList.map(x => x.s);
+  }
+
   // 9. Estado
   if (f.estado && f.estado.trim()) {
     const est = f.estado.trim();
@@ -989,6 +1102,9 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
       return lbl === est || pnl === est || (est === 'En proceso' && (lbl === 'Proceso' || pnl === 'En proceso')) || (est === 'Proceso' && (lbl === 'Proceso' || pnl === 'En proceso'));
     });
     subs = statsList.map(x => x.s);
+    // Solo se informan las repetidas cuya ficha conservada sigue en la vista
+    const visibles = new Set(statsList);
+    repetidas = repetidas.filter(r => visibles.has(r.conservada));
   }
 
   const withPct = statsList.filter(x => x.st.pct !== null);
@@ -998,7 +1114,7 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
   let instCountMemo = null;
   const contarInstituciones = () => {
     if (instCountMemo === null) {
-      const ident = crearIdentidadIE(state?.submissions?.length ? state.submissions : submissions, state?.colegios);
+      const ident = obtenerIdentidadIE(state?.submissions?.length ? state.submissions : submissions, state?.colegios);
       instCountMemo = new Set(statsList.map(x => ident.clave(x.s))).size;
     }
     return instCountMemo;
@@ -1040,7 +1156,7 @@ export function aplicarFiltrosReporte(submissions, filters, state, getFichaType,
     }
   });
 
-  return { subs, statsList, get instCount() { return contarInstituciones(); }, avgPct, dist, withPct, targetFt, isAllMode, hasInvalidDates };
+  return { subs, statsList, repetidas, get instCount() { return contarInstituciones(); }, avgPct, dist, withPct, targetFt, isAllMode, hasInvalidDates };
 }
 
 export function countFichasForCard(typeId, submissions, filters, state, getFichaType, user = null, isAdmin = null) {
@@ -1996,7 +2112,7 @@ export function attachSection1Listeners(secTipo, state, getFichaType, dbNs, isAd
   }
 }
 
-export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, isAdmin, navigate, user, statsList) {
+export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, isAdmin, navigate, user, statsList, repetidas = []) {
   const ft = filtrosReporte.tipo !== '__ALL__' ? getEnrichedFichaType(getFichaType(filtrosReporte.tipo)) : null;
   const isAllMode = !filtrosReporte.tipo || filtrosReporte.tipo === '__ALL__';
 
@@ -2352,7 +2468,7 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
               } catch (_) {}
               return null;
             })();
-          const colegiosTablero = (!isAdminTab && uDocTab) ? getScopedColegios(state, uDocTab, false) : (state.colegios || []);
+          const colegiosTablero = obtenerUniversoColegios({ state, ft, filters: filtrosReporte, statsList, user, isAdmin: isAdminTab }).colegios;
           await exportarTableroEBRCompleto(subsVisita, vNum, colegiosTablero, state, {
             excluirConvenio: Boolean(filtrosReporte.excluirConvenio),
             red: filtrosReporte.red || ''
@@ -2420,6 +2536,12 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
           cfg.fichaTypes = state.fichaTypes;
           cfg.colegios = state.colegios;
           cfg.state = state;
+          if (!isAllMode && esFichaGestionReporte(ft)) {
+            const universo = obtenerUniversoColegios({ state, ft, filters: filtrosReporte, statsList, user, isAdmin });
+            cfg.colegiosUniverso = universo.colegios;
+            cfg.porEspecialista = universo.porEspecialista;
+            cfg.notasReporte = construirNotasReporte({ state, ft, repetidas, universo, user });
+          }
           if (!isAllMode && isFichaDocenteReporte(ft)) {
             cfg.fileName = buildDocenteReportFileName(ft, filtrosReporte.visita, 'pdf', 'REPORTE_');
           }
@@ -2445,7 +2567,17 @@ export function attachSection2Listeners(secFiltros, state, getFichaType, dbNs, i
           isAdmin,
           fichaTypeId: filtrosReporte.tipo,
           red: filtrosReporte.red || '',
-          extraFilters: { excluirConvenio: Boolean(filtrosReporte.excluirConvenio) },
+          extraFilters: {
+            excluirConvenio: Boolean(filtrosReporte.excluirConvenio),
+            responsable: filtrosReporte.responsable || '',
+            estado: filtrosReporte.estado || '',
+            institucion: filtrosReporte.institucion || '',
+            ugel: filtrosReporte.ugel || '',
+            distrito: filtrosReporte.distrito || '',
+            tipoGestion: filtrosReporte.tipoGestion || '',
+            desde: filtrosReporte.desde || '',
+            hasta: filtrosReporte.hasta || ''
+          },
           deps: {
             aplicarFiltrosReporte,
             getEnrichedFichaType,

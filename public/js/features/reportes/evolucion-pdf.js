@@ -29,8 +29,8 @@ const C_MUTED = [95, 106, 123];
 const C_LINE = [227, 232, 239];
 const C_VISITAS = [[96, 165, 250], [37, 99, 235], [30, 58, 138]]; // V1, V2, V3
 
-/** Nombre de archivo: EVOLUCION_<FICHA>_<REI o TODAS>_<AAAA-MM-DD>.pdf */
-export function buildEvolucionFileName(fichaLabel, red) {
+/** Nombre de archivo: EVOLUCION_<FICHA>_<REI o TODAS>[_<RESPONSABLE>]_<AAAA-MM-DD>.pdf */
+export function buildEvolucionFileName(fichaLabel, red, responsable = '') {
   const clean = (s) => String(s || '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^A-Za-z0-9]+/g, '_')
@@ -38,7 +38,8 @@ export function buildEvolucionFileName(fichaLabel, red) {
     .toUpperCase();
   const ficha = clean(fichaLabel) || 'FICHA';
   const rei = red ? `REI_${clean(red)}` : 'TODAS';
-  return `EVOLUCION_${ficha}_${rei}_${getLimaDateStr()}.pdf`;
+  const resp = clean(responsable);
+  return `EVOLUCION_${ficha}_${rei}_${resp ? resp + '_' : ''}${getLimaDateStr()}.pdf`;
 }
 
 function fmtPct(v) {
@@ -72,6 +73,8 @@ function drawArrow(doc, x, y, up, color, size = 4) {
  * @param {string} p.usuario
  * @param {boolean} p.notaIndicadores
  * @param {boolean} p.excluirConvenio
+ * @param {string} [p.responsable] - responsable filtrado (va en el nombre del archivo)
+ * @param {string} [p.filtrosTxt] - filtros de Reportes aplicados
  * @param {Object} p.data - resultado de compute() del modal
  * @param {boolean} [p.returnDoc] - pruebas: devuelve el doc sin guardar
  */
@@ -178,7 +181,8 @@ export async function exportEvolucionVisitasPdf(p) {
 
   const notas = [];
   if (p.notaIndicadores) notas.push('Cada visita evalúa indicadores distintos; la comparación es por % de logro y nivel alcanzado.');
-  notas.push('Se consideran solo la ficha, la REI y el alcance del usuario (no se aplican los demás filtros de Reportes). Las variaciones se expresan en puntos porcentuales (pp).');
+  notas.push((p.filtrosTxt ? `Filtros aplicados: ${p.filtrosTxt}.` : 'Se consideran solo la ficha, la REI y el alcance del usuario.')
+    + ' Las variaciones se expresan en puntos porcentuales (pp).');
   if (p.excluirConvenio) notas.push('Filtro "Excluir Convenio/Parroquial" activo: solo afecta el conteo de IE pendientes; no modifica los promedios de las fichas registradas.');
   setFont('normal', 8, [30, 58, 138]);
   const notaLines = notas.flatMap(n => doc.splitTextToSize('• ' + sanitizePdfText(n), contentW - 16));
@@ -420,7 +424,7 @@ export async function exportEvolucionVisitasPdf(p) {
     doc.text(`Página ${i} de ${total}`, pageW - margin, pageH - 18, { align: 'right' });
   }
 
-  const fileName = buildEvolucionFileName(p.fichaLabel, p.red);
+  const fileName = buildEvolucionFileName(p.fichaLabel, p.red, p.responsable);
   if (p.returnDoc) return { doc, fileName };
   doc.save(fileName);
   return { fileName };

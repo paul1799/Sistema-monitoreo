@@ -12,6 +12,19 @@ import {
   normalizeInstName,
   fmtDate
 } from './core-utils.js';
+import { compararFichasRepetidas, tieneRespuestas } from '../features/reportes/cobertura.js';
+import { getSubmissionVisitaNum } from '../domain/fichas/index.js';
+import { fichaSinDatos } from '../features/reportes/fichas-vacias.js';
+
+const HORAS_FICHA_RECIENTE = 48;
+
+/** Milisegundos de un Timestamp de Firestore, número o fecha en texto (0 si no hay). */
+function aMilisegundos(v) {
+  if (!v) return 0;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6);
+  return Number(v) || Date.parse(v) || 0;
+}
 
 /**
  * Abre el modal de administración para limpiar registros de monitoreo.
@@ -19,6 +32,7 @@ import {
  * 1. Depurar únicamente registros duplicados (misma IE + misma visita)
  * 2. Seleccionar registros específicos con casillas de verificación
  * 3. Vaciar todas las fichas registradas con confirmación de seguridad
+ * 4. Borrar las fichas guardadas sin datos (de todo el sistema)
  *
  * @param {Object} options
  * @param {Array} options.statsList - Lista actual de { s: submission, st: stats }
@@ -27,6 +41,7 @@ import {
  * @param {Object} options.dbNs - Conexión namespaced de Firestore
  * @param {Object} options.state - Estado global de la aplicación
  * @param {Function} options.onCompleted - Callback de actualización tras eliminar
+ * @param {Function} [options.claveIE] - Identidad de I.E. (reportes de Gestión); conserva la ficha con respuestas
  */
 export function openModalLimpiarRegistros({
   statsList = [],
@@ -34,7 +49,8 @@ export function openModalLimpiarRegistros({
   isAllMode = false,
   dbNs = null,
   state = null,
-  onCompleted = null
+  onCompleted = null,
+  claveIE = null
 } = {}) {
   const existingModal = document.getElementById('modalLimpiarRegistros');
   if (existingModal) {
@@ -59,7 +75,10 @@ export function openModalLimpiarRegistros({
     const normInst = normalizeInstName(s.institucion || '');
     const colId = s.colegioId ? `col_${s.colegioId}` : normInst;
     const vis = s.visita !== undefined && s.visita !== null ? String(s.visita).trim() : '1';
-    const key = `${colId}|${vis}|${s.fichaTypeId || ''}`;
+    // Con claveIE la vista es de una sola ficha de Gestión: I.E. unificada + visita real
+    const key = claveIE
+      ? `${claveIE(s)}|${getSubmissionVisitaNum(s, ft)}`
+      : `${colId}|${vis}|${s.fichaTypeId || ''}`;
 
     if (!dupGroups.has(key)) {
       dupGroups.set(key, []);
@@ -72,8 +91,11 @@ export function openModalLimpiarRegistros({
 
   dupGroups.forEach((group) => {
     if (group.length > 1) {
-      // Ordenar: el más reciente o con puntaje más alto queda primero (se conserva)
-      group.sort((a, b) => {
+      // Ordenar: el más reciente o con puntaje más alto queda primero (se conserva).
+      // Una ficha sin respuestas nunca se conserva en lugar de otra que sí las tiene.
+      group.sort(claveIE ? compararFichasRepetidas : (a, b) => {
+        const dif = Number(tieneRespuestas(b.st)) - Number(tieneRespuestas(a.st));
+        if (dif !== 0) return dif;
         const tB = Number(b.s.updatedAt || b.s.createdAt || 0);
         const tA = Number(a.s.updatedAt || a.s.createdAt || 0);
         if (tB !== tA) return tB - tA;
@@ -88,6 +110,26 @@ export function openModalLimpiarRegistros({
   });
 
   const numDuplicados = duplicateItemsToDelete.length;
+
+  // Fichas en blanco: se buscan en TODO el sistema, no solo en la vista filtrada
+  const todasLasFichas = Array.isArray(state?.submissions) ? state.submissions : statsList.map(x => x.s);
+  const limiteReciente = Date.now() - HORAS_FICHA_RECIENTE * 3600 * 1000;
+  const fichasVacias = todasLasFichas
+    .filter(s => s?.id && fichaSinDatos(s))
+    .map(s => {
+      const guardado = aMilisegundos(s.updatedAt || s.createdAt);
+      return {
+        s,
+        guardado,
+        updatedAt: aMilisegundos(s.updatedAt),
+        reciente: guardado > limiteReciente
+      };
+    })
+    .sort((a, b) => String(a.s.institucion || '').localeCompare(String(b.s.institucion || ''), 'es'));
+  const numVacias = fichasVacias.length;
+  const nombreTipoFicha = (s) => s.fichaTypeNombre
+    || (state?.fichaTypes || []).find(f => f.id === s.fichaTypeId)?.nombre
+    || s.fichaTypeId || '—';
 
   // 2. Construir el modal en el DOM
   lockBodyScroll();
@@ -113,12 +155,15 @@ export function openModalLimpiarRegistros({
       </div>
 
       <!-- Barra de pestañas -->
-      <div style="background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;gap:4px;padding:8px 16px;flex-shrink:0">
+      <div style="background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;flex-wrap:wrap;gap:4px;padding:8px 16px;flex-shrink:0">
         <button type="button" class="tabBtnLimpieza active" data-tab="duplicados" style="padding:7px 14px;border:none;background:#FFF;color:#0F172A;font-weight:700;font-size:12.5px;border-radius:6px;cursor:pointer;border:1px solid #CBD5E1">
           🧹 Limpiar duplicados ${numDuplicados > 0 ? `<span class="badge" style="background:#EF4444;color:#FFF;padding:1px 6px;border-radius:10px;font-size:10px;margin-left:4px">${numDuplicados}</span>` : ''}
         </button>
         <button type="button" class="tabBtnLimpieza" data-tab="seleccion" style="padding:7px 14px;border:none;background:transparent;color:#64748B;font-weight:700;font-size:12.5px;border-radius:6px;cursor:pointer">
           📋 Selección manual
+        </button>
+        <button type="button" class="tabBtnLimpieza" data-tab="vacias" style="padding:7px 14px;border:none;background:transparent;color:#64748B;font-weight:700;font-size:12.5px;border-radius:6px;cursor:pointer">
+          📭 Fichas sin datos (${numVacias})
         </button>
         <button type="button" class="tabBtnLimpieza" data-tab="vaciar" style="padding:7px 14px;border:none;background:transparent;color:#DC2626;font-weight:700;font-size:12.5px;border-radius:6px;cursor:pointer">
           ⚠️ Vaciar sección filtrada (${totalFichas})
@@ -136,7 +181,7 @@ export function openModalLimpiarRegistros({
                 <span>⚠️</span> Se detectaron ${numDuplicados} registro(s) duplicado(s)
               </strong>
               <p style="margin:4px 0 0 0;font-size:12px;color:#7F1D1D;line-height:1.4">
-                Hay instituciones con más de una ficha registrada para la misma visita. Al ejecutar esta opción se conservará automáticamente el registro más reciente y se eliminarán las copias redundantes.
+                Hay instituciones con más de una ficha registrada para la misma visita. Al ejecutar esta opción se conservará automáticamente el registro con respuestas (si hay varios, el más reciente) y se eliminarán las copias redundantes.
               </p>
             </div>
 
@@ -241,6 +286,65 @@ export function openModalLimpiarRegistros({
           </div>
         </div>
 
+        <!-- PANEL 4: FICHAS SIN DATOS -->
+        <div id="tabPanelVacias" class="tabPanelLimpieza" style="display:none">
+          ${numVacias > 0 ? `
+            <div style="background:#FFFBEB;border:1px solid #FDE68A;border-left:4px solid #F59E0B;border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:12px;color:#78350F;line-height:1.5">
+              <strong style="display:block;font-size:13px">Revisa todas las fichas y visitas del sistema, no solo lo filtrado.</strong>
+              Se considera «sin datos» la ficha sin respuestas, observaciones, compromisos ni datos de docentes: solo tiene identificación.
+              <strong>El borrado es permanente.</strong> Las guardadas en las últimas ${HORAS_FICHA_RECIENTE} horas aparecen sin marcar, porque alguien puede estar completándolas.
+            </div>
+
+            <div style="border:1px solid #E2E8F0;border-radius:8px;max-height:280px;overflow:auto">
+              <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left">
+                <thead style="background:#F1F5F9;position:sticky;top:0;z-index:2">
+                  <tr>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1;width:32px;text-align:center">✓</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1">Institución Educativa</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1">Tipo de ficha</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1;text-align:center">Visita</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1">Fecha</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1">Responsable</th>
+                    <th style="padding:6px 10px;border-bottom:1px solid #CBD5E1">Último guardado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${fichasVacias.map(({ s, guardado, reciente }) => `
+                    <tr style="border-bottom:1px solid #F1F5F9">
+                      <td style="padding:6px 10px;text-align:center">
+                        <input type="checkbox" class="chkFichaVacia" value="${esc(s.id)}" ${guardado && !reciente ? 'checked' : ''} style="cursor:pointer">
+                      </td>
+                      <td style="padding:6px 10px;font-weight:700;color:#0F172A">${esc(s.institucion || '—')}</td>
+                      <td style="padding:6px 10px;color:#64748B;font-size:11px">${esc(nombreTipoFicha(s))}</td>
+                      <td style="padding:6px 10px;text-align:center;font-weight:700">V${esc(String(s.visita || 1))}</td>
+                      <td style="padding:6px 10px;color:#64748B">${esc(fmtDate(String(s.fecha || '')))}</td>
+                      <td style="padding:6px 10px;color:#64748B;font-size:11px">${esc(s.responsable || '—')}</td>
+                      <td style="padding:6px 10px;color:#64748B;font-size:11px">
+                        ${esc(guardado ? new Date(guardado).toLocaleString('es-PE') : 'Sin fecha')}
+                        ${reciente ? '<span class="badge" style="background:#FEF3C7;color:#92400E;padding:1px 6px;font-weight:700;margin-left:4px">Reciente</span>' : ''}
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <div style="margin-top:14px;text-align:right">
+              <button type="button" id="btnEjecutarLimpiezaVacias" style="background:#DC2626;color:#FFF;border:none;border-radius:6px;padding:8px 16px;font-size:12.5px;font-weight:700;cursor:pointer">
+                🗑️ Eliminar ${fichasVacias.filter(f => f.guardado && !f.reciente).length} ficha(s) sin datos
+              </button>
+            </div>
+          ` : `
+            <div style="text-align:center;padding:36px 20px;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px">
+              <div style="font-size:32px;margin-bottom:8px">✨</div>
+              <strong style="color:#0F172A;font-size:14px;display:block">No hay fichas sin datos</strong>
+              <p style="color:#64748B;font-size:12.5px;margin:4px 0 0 0">
+                Se revisaron todas las fichas y visitas del sistema y todas tienen algún dato registrado.
+              </p>
+            </div>
+          `}
+        </div>
+
         <!-- PANEL 3: VACIAR TODO -->
         <div id="tabPanelVaciar" class="tabPanelLimpieza" style="display:none">
           <div style="background:#FFF1F2;border:1px solid #FECDD3;border-left:4px solid #E11D48;border-radius:8px;padding:14px 16px">
@@ -313,6 +417,7 @@ export function openModalLimpiarRegistros({
   const tabPanels = {
     duplicados: overlay.querySelector('#tabPanelDuplicados'),
     seleccion: overlay.querySelector('#tabPanelSeleccion'),
+    vacias: overlay.querySelector('#tabPanelVacias'),
     vaciar: overlay.querySelector('#tabPanelVaciar')
   };
 
@@ -470,6 +575,91 @@ export function openModalLimpiarRegistros({
       btnEliminarSel.disabled = true;
       btnEliminarSel.innerText = 'Eliminando...';
       await executeDeleteIds(ids, 'Selección manual');
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // ACCIÓN 4: ELIMINAR FICHAS SIN DATOS
+  // -------------------------------------------------------------------------
+  const btnVacias = overlay.querySelector('#btnEjecutarLimpiezaVacias');
+  const chkVacias = overlay.querySelectorAll('.chkFichaVacia');
+  const marcadasVacias = () => Array.from(chkVacias).filter(c => c.checked).map(c => c.value);
+
+  const updateVaciasState = () => {
+    if (!btnVacias) return;
+    const cnt = marcadasVacias().length;
+    btnVacias.innerText = `🗑️ Eliminar ${cnt} ficha(s) sin datos`;
+    btnVacias.disabled = cnt === 0;
+    btnVacias.style.cursor = cnt === 0 ? 'not-allowed' : 'pointer';
+    btnVacias.style.opacity = cnt === 0 ? '0.5' : '1';
+  };
+
+  // Revisa cada ficha contra el servidor (la caché local puede estar desactualizada).
+  // La transacción puede reintentarse: solo devuelve el resultado.
+  const borrarSiSigueVacia = (id, updatedAtListado) => dbNs.runTransaction(async (tx) => {
+    const ref = dbNs.collection('submissions').doc(id);
+    const snap = await tx.get(ref);
+    if (!snap.exists) return 'inexistente';
+    const data = snap.data();
+    if (!fichaSinDatos({ ...data, id }) || aMilisegundos(data.updatedAt) !== updatedAtListado) return 'conservada';
+    tx.delete(ref);
+    return 'borrada';
+  });
+
+  const executeDeleteVacias = async (ids) => {
+    const listado = new Map(fichasVacias.map(f => [f.s.id, f.updatedAt]));
+    const conteo = { borrada: 0, inexistente: 0, conservada: 0, fallida: 0 };
+    const quitar = new Set();
+    showToast(`Revisando y eliminando ${ids.length} ficha(s)...`);
+
+    for (let i = 0; i < ids.length; i += 5) {
+      const tanda = ids.slice(i, i + 5);
+      const resultados = await Promise.allSettled(tanda.map(id => borrarSiSigueVacia(id, listado.get(id))));
+      resultados.forEach((r, j) => {
+        if (r.status === 'rejected') {
+          console.error('Error al eliminar ficha sin datos:', tanda[j], r.reason);
+          conteo.fallida++;
+          return;
+        }
+        conteo[r.value]++;
+        if (r.value !== 'conservada') quitar.add(tanda[j]);
+      });
+    }
+
+    if (state && Array.isArray(state.submissions)) {
+      state.submissions = state.submissions.filter(s => !quitar.has(s.id));
+    }
+
+    if (overlay.isConnected !== false) closeModal();
+    showToast([
+      `${conteo.borrada} ficha(s) sin datos eliminada(s)`,
+      conteo.inexistente ? `${conteo.inexistente} ya no existían` : '',
+      conteo.conservada ? `${conteo.conservada} conservada(s) porque ahora tienen datos o cambiaron` : '',
+      conteo.fallida ? `${conteo.fallida} fallida(s)` : ''
+    ].filter(Boolean).join(' · ') + '.');
+
+    if (typeof onCompleted === 'function') {
+      onCompleted();
+    }
+  };
+
+  if (btnVacias) {
+    chkVacias.forEach(chk => chk.addEventListener('change', updateVaciasState));
+    updateVaciasState();
+
+    btnVacias.addEventListener('click', async () => {
+      const ids = marcadasVacias();
+      if (ids.length === 0) return;
+      if (typeof dbNs?.runTransaction !== 'function') {
+        showToast('Sin conexión con la base de datos: no se eliminó ninguna ficha.');
+        return;
+      }
+      if (!confirm(`¿Confirmas eliminar ${ids.length} ficha(s) sin datos? Esta acción no se puede deshacer.`)) {
+        return;
+      }
+      btnVacias.disabled = true;
+      btnVacias.innerText = 'Eliminando...';
+      await executeDeleteVacias(ids);
     });
   }
 

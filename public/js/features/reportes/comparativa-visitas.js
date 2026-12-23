@@ -29,7 +29,7 @@ import { isFichaJec } from '../../jec-monitoreo.js';
 import { isFichaCebeGestion } from '../../cebe-gestion.js';
 import { isFichaPriteGestion } from '../../prite-gestion.js';
 import { exportEvolucionVisitasPdf } from './evolucion-pdf.js?v=20261215_cmp2';
-import { crearIdentidadIE } from '../../core/utils/colegio-identidad.js';
+import { obtenerIdentidadIE } from './cobertura.js';
 
 const MODAL_ID = 'cmpVisModal';
 const VISITAS = [1, 2, 3];
@@ -178,6 +178,19 @@ function deltaVsV1(pcts) {
 
 /* ------------------------------ modal ------------------------------ */
 
+/** Filtros de Reportes que acotan la evolución, en texto */
+export function textoFiltrosAplicados(f = {}) {
+  const partes = [];
+  if (f.responsable) partes.push(`Responsable: ${f.responsable}`);
+  if (f.estado) partes.push(`Estado: ${f.estado}`);
+  if (f.institucion) partes.push(`I.E.: ${f.institucion}`);
+  if (f.ugel) partes.push(`UGEL: ${f.ugel}`);
+  if (f.distrito) partes.push(`Distrito: ${f.distrito}`);
+  if (f.tipoGestion) partes.push(`Gestión: ${f.tipoGestion}`);
+  if (f.desde || f.hasta) partes.push(`Período: ${f.desde || 'inicio'} a ${f.hasta || 'fin'}`);
+  return partes.join(' · ');
+}
+
 /**
  * Abre el modal "Comparativa por visita".
  * @param {Object} opts
@@ -187,7 +200,8 @@ function deltaVsV1(pcts) {
  * @param {boolean|Function} opts.isAdmin
  * @param {string} opts.fichaTypeId - ficha seleccionada en Reportes
  * @param {string} opts.red - REI seleccionada en Reportes ('' = todas)
- * @param {Object} opts.extraFilters - { excluirConvenio }
+ * @param {Object} opts.extraFilters - { excluirConvenio, responsable, estado, institucion, ugel,
+ *                                      distrito, tipoGestion, desde, hasta } de Reportes
  * @param {Object} opts.deps - { aplicarFiltrosReporte, getEnrichedFichaType, isFichaDocenteReporte,
  *                               getSubmissionStatusClean, getGlobalRed, setGlobalRed }
  */
@@ -216,12 +230,14 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
     search: ''
   };
   let lastData = null;
+  const filtrosTxt = textoFiltrosAplicados(extraFilters || {});
 
   /** Ejecuta aplicarFiltrosReporte con una copia de filtros, preservando el estado global */
   function runFilter(visita, redVal) {
     const savedRed = typeof deps.getGlobalRed === 'function' ? deps.getGlobalRed() : undefined;
     try {
       const f = {
+        ...extraFilters,
         tipo: ui.tipo,
         visita: String(visita),
         red: redVal || '',
@@ -257,7 +273,7 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
     }
 
     // Bloque 3: por institución (agrupación unificada entre visitas)
-    const ident = crearIdentidadIE(state.submissions, state.colegios);
+    const ident = obtenerIdentidadIE(state.submissions, state.colegios);
     const regs = [];
     results.forEach((res, idx) => {
       res.statsList.forEach(x => regs.push({ x, idx, tFt: res.targetFt || ft }));
@@ -472,10 +488,13 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
       ? '<div class="cmpVisNote">ℹ️ Cada visita evalúa indicadores distintos; la comparación es por % de logro y nivel alcanzado.</div>'
       : '';
     const totalN = data.visitas.reduce((a, v) => a + v.n, 0);
-    if (!totalN) return `${nota}<div class="cmpVisNotice">Sin registros para esta ficha con la REI seleccionada.</div>`;
+    if (!totalN) {
+      const conFiltros = filtrosTxt ? ` y los filtros activos (${esc(filtrosTxt)})` : '';
+      return `${nota}<div class="cmpVisNotice">Sin registros para esta ficha con la REI seleccionada${conFiltros}.</div>`;
+    }
     return `
       ${nota}
-      <div class="cmpVisMuted cmpVisScope">Se consideran solo la ficha, la REI y tu alcance de usuario (no se aplican los demás filtros de Reportes). Δ en puntos porcentuales (pp).</div>
+      <div class="cmpVisMuted cmpVisScope">${filtrosTxt ? `Filtros aplicados: ${esc(filtrosTxt)}.` : 'Se consideran solo la ficha, la REI y tu alcance de usuario.'} Δ en puntos porcentuales (pp).</div>
       ${renderBloqueEvolucion(data)}
       ${renderBloqueRei(data)}
       ${renderBloqueInst(data)}
@@ -560,6 +579,8 @@ export function openComparativaVisitasModal({ state, getFichaType, user, isAdmin
         usuario: (uDoc && (uDoc.nombresApellidos || uDoc.nombre || uDoc.displayName)) || (user && (user.displayName || user.email)) || '',
         notaIndicadores: hasIndicadoresDistintos(lastData.ft),
         excluirConvenio: ui.excluirConvenio && isGestionConConvenio(getFichaType(ui.tipo) || { id: ui.tipo }),
+        responsable: (extraFilters && extraFilters.responsable) || '',
+        filtrosTxt,
         data: lastData
       });
       showToast(`✓ PDF generado (${res && res.fileName ? res.fileName : 'Evolución'})`);
